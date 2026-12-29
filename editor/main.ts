@@ -1,10 +1,10 @@
 // Gitea Browser for Orca: zero-config `tea` CLI discovery, live workspace linking,
 // Split View / Table View on wide tabs, calm 2-line Feed in narrow sidebars, and full keyboard nav.
-import type { AccountStatus, Board, Filters, Kind, OrcaContext, OrcaWorkspace, PullFacts, Result, Task, TaskPage } from '../src/protocol'
+import type { AccountStatus, Board, Check, Filters, Kind, OrcaContext, OrcaWorkspace, PullFacts, Result, Task, TaskPage } from '../src/protocol'
 import { type DetailPage, detailPage, type Tab } from './detail'
 import { editAssignees, editReviewers, mergeMenu, newIssue, startAgent } from './dialogs'
 import { btn, type Child, closePopover, el, icon, menu, modKey, nodes, picker, popover, toast } from './dom'
-import { ask, avatar, avatars, checkSummary, copy, delta, factsOf, forget, fullTime, isPull, keyOf, labelChip, labelDot, limiter, mergeSummary, openExternal, relativeTime, reviewSummary, shortRelativeTime, shortRepoName, stateBadge, stateIcon, toneOf, workspacePill } from './parts'
+import { ask, avatar, avatars, checkSummary, copy, delta, factsOf, forget, fullTime, isImplicitMatchBranch, isPull, keyOf, labelChip, labelDot, limiter, mergeSummary, normalizeBranchRef, openExternal, relativeTime, reviewSummary, shortRelativeTime, shortRepoName, stateBadge, stateIcon, toneOf, workspacePill } from './parts'
 import { blank, formatQuery, pageNumbers, parseQuery, PEOPLE } from './query'
 import { resolveSkin, type Skin, SKINS } from './skins'
 import { css } from './style'
@@ -39,10 +39,21 @@ let openTask: Task | null = null
 let signedInKey: string | null | undefined = undefined
 let lastWidth = window.innerWidth
 
+type FocusedBanner = {
+  task: Task
+  checks: Check[]
+  branch: string
+  wsName: string
+  source: 'link' | 'branch'
+}
+
 const facts = new Map<string, Promise<Result<PullFacts>>>()
 const queue = limiter(6)
 let rowObserver: IntersectionObserver | null = null
 let rowUpdaters: (() => void)[] = []
+let focusedBanner: FocusedBanner | null = null
+let focusedLookupTurn = 0
+let focusedLookupKey = ''
 
 const kindNow = (): Kind => (view.page === 'issues' ? 'issues' : 'pulls')
 const autoDetectedRepo = () => (autoRepoEnabled ? orcaCtx?.focused?.repo ?? null : null)
@@ -97,22 +108,26 @@ function applyTypography(typo: { cssFontFamily?: string; fontSize?: number; line
 }
 
 // ---- Orca workspace lookup helpers
-function findLinkedWorkspace(task: Task, headBranch?: string): OrcaWorkspace | null {
+function findLinkedWorkspace(task: Task, headBranch?: string | null, headRepo?: string | null): OrcaWorkspace | null {
   if (!orcaCtx) return null
   const byId = new Map(orcaCtx.workspaces.map((ws) => [ws.id, ws]))
   const direct = orcaCtx.links[keyOf(task)]?.workspaceId
   if (direct && byId.has(direct)) return byId.get(direct)!
-  if (headBranch) {
-    const repoName = shortRepoName(task.repo).toLowerCase()
-    const branch = headBranch.toLowerCase()
-    const match = orcaCtx.workspaces.find((ws) => {
-      if (!ws.branch || ws.branch.toLowerCase() !== branch) return false
-      if (ws.repo && ws.repo.toLowerCase() === task.repo.toLowerCase()) return true
-      return ws.project.toLowerCase() === repoName
-    })
-    if (match) return match
+  if (focusedBanner && keyOf(focusedBanner.task) === keyOf(task) && orcaCtx.focused?.workspaceId) {
+    const hit = byId.get(orcaCtx.focused.workspaceId)
+    if (hit) return hit
   }
-  return null
+  const branch = normalizeBranchRef(headBranch ?? task.headBranch)
+  if (!branch || !isImplicitMatchBranch(branch)) return null
+  const targetRepo = (headRepo ?? task.headRepo ?? task.repo).toLowerCase()
+  const targetShort = shortRepoName(targetRepo).toLowerCase()
+  const matches = orcaCtx.workspaces.filter((ws) => {
+    if (normalizeBranchRef(ws.branch) !== branch) return false
+    if (ws.repo) return ws.repo.toLowerCase() === targetRepo
+    return ws.project.toLowerCase() === targetShort
+  })
+  if (matches.length === 0) return null
+  return matches.find((ws) => ws.id === orcaCtx!.focused?.workspaceId) ?? matches[0]
 }
 
 function focusedLinkedTaskRef(): { repo: string; number: number; kind: Kind } | null {
@@ -543,29 +558,38 @@ function drawToolbar(): void {
 }
 
 function drawWorkspaceBanner(): void {
-  const ref = focusedLinkedTaskRef()
-  if (!ref || !accountStatus.active) {
+  if (!focusedBanner || !accountStatus.active) {
     wsBanner.replaceChildren()
     wsBanner.hidden = true
     return
   }
+  const { task, checks, branch, wsName } = focusedBanner
+  const check = checkSummary(checks)
+  const labelRepo = effectiveRepo()?.toLowerCase() === task.repo.toLowerCase() ? `#${task.number}` : `${shortRepoName(task.repo)}#${task.number}`
+  const card = btn(null, {
+    className: `ws-pr-card ${selectedKey === keyOf(task) ? 'selected' : ''}`.trim(),
+    label: `当前工作区（${wsName || branch}）对应 ${isPull(task) ? 'PR' : 'Issue'}：${keyOf(task)} ${task.title}`,
+    onclick: () => showDetail(task, 'talk')
+  })
+  card.append(
+    ...nodes(
+      el(
+        'span',
+        'ws-pr-top',
+        ...nodes(
+          el('span', `tone-${toneOf(task)}`, stateIcon(task, 13)),
+          el('span', 'ws-current-tag', '当前工作区'),
+          el('span', 'mono muted', labelRepo),
+          !check.empty && el('span', { className: `ws-pr-check ${check.tone}`, title: `Checks：${check.text}` }, icon(check.icon, 12)),
+          el('span', 'grow'),
+          icon('chevron-right', 13, 'muted')
+        )
+      ),
+      el('span', 'ws-pr-title truncate', task.title)
+    )
+  )
   wsBanner.hidden = false
-  wsBanner.replaceChildren(
-    btn(null, {
-      className: 'ws-banner',
-      onclick: async () => {
-        const res = await ask(orca.plugin.request('task', ref))
-        if (!res.ok) return toast(res.error, true)
-        showDetail(res.value.task, 'talk')
-      }
-    })
-  )
-  const b = wsBanner.firstElementChild as HTMLButtonElement
-  b.append(
-    icon(ref.kind === 'issues' ? 'circle-dot' : 'git-pull-request', 13, 'muted'),
-    el('span', 'grow truncate', `当前工作区已关联 `, el('strong', 'mono', `${shortRepoName(ref.repo)}#${ref.number}`)),
-    icon('chevron-right', 13, 'muted')
-  )
+  wsBanner.replaceChildren(card)
 }
 
 // ---- List, Split View & Detail Shell
@@ -655,6 +679,8 @@ function highlightSelected(): void {
   for (const node of Array.from(list.querySelectorAll<HTMLElement>('.row,.feed-item'))) {
     node.classList.toggle('selected', node.dataset.key === selectedKey)
   }
+  const card = wsBanner.querySelector<HTMLElement>('.ws-pr-card')
+  if (card && focusedBanner) card.classList.toggle('selected', keyOf(focusedBanner.task) === selectedKey)
 }
 
 // ---- Viewport-lazy pullFacts fetching
@@ -706,6 +732,7 @@ function reloadAll(): void {
   facts.clear()
   forget()
   void syncContext()
+  void syncFocusedPull(true)
   void load()
   void loadRepos()
 }
@@ -752,9 +779,11 @@ function feedItem(task: Task, wanted: () => boolean): HTMLElement {
   node.addEventListener('click', () => showDetail(task, 'talk'))
 
   const renderRightSlot = () => {
-    const ws = findLinkedWorkspace(task, knownFacts?.head)
+    const ws = findLinkedWorkspace(task, knownFacts?.headRef || knownFacts?.head, knownFacts?.headRepo)
+    const isCurrent = Boolean(ws && ws.id === orcaCtx?.focused?.workspaceId)
+    node.classList.toggle('is-current-ws', isCurrent)
     if (ws) {
-      rightSlot.replaceChildren(workspacePill(ws, true, () => openWorkspaceById(ws.id)))
+      rightSlot.replaceChildren(workspacePill(ws, true, () => openWorkspaceById(ws.id), isCurrent))
       return
     }
     if (pull && knownFacts && knownFacts.reviewers.length > 0) {
@@ -801,9 +830,14 @@ function tableRow(task: Task, wanted: () => boolean): HTMLElement {
   const tone = toneOf(task)
   let knownFacts: PullFacts | null = null
   const wsSlot = el('span', 'table-ws')
+  const rowEl = el('div', { className: `row ${selectedKey === keyOf(task) ? 'selected' : ''}` })
+  rowEl.dataset.key = keyOf(task)
+  rowEl.addEventListener('click', () => showDetail(task))
   const renderWsSlot = () => {
-    const ws = findLinkedWorkspace(task, knownFacts?.head)
-    wsSlot.replaceChildren(...(ws ? [workspacePill(ws, true, () => openWorkspaceById(ws.id))] : []))
+    const ws = findLinkedWorkspace(task, knownFacts?.headRef || knownFacts?.head, knownFacts?.headRepo)
+    const isCurrent = Boolean(ws && ws.id === orcaCtx?.focused?.workspaceId)
+    rowEl.classList.toggle('is-current-ws', isCurrent)
+    wsSlot.replaceChildren(...(ws ? [workspacePill(ws, true, () => openWorkspaceById(ws.id), isCurrent)] : []))
   }
   renderWsSlot()
   rowUpdaters.push(renderWsSlot)
@@ -847,10 +881,6 @@ function tableRow(task: Task, wanted: () => boolean): HTMLElement {
     )
   ]
   const updated = el('span', { className: 'cell time num', title: fullTime(task.updatedAt) }, relativeTime(task.updatedAt))
-
-  const rowEl = el('div', { className: `row ${selectedKey === keyOf(task) ? 'selected' : ''}` })
-  rowEl.dataset.key = keyOf(task)
-  rowEl.addEventListener('click', () => showDetail(task))
 
   if (pull) {
     const [reviewers, checks, merge] = ['', '', ''].map(() => el('span', 'cell', el('span', 'bone')))
@@ -1134,6 +1164,55 @@ async function syncContext(): Promise<void> {
   applyContext(res.value)
 }
 
+async function syncFocusedPull(force = false): Promise<void> {
+  if (!accountStatus.active || !orcaCtx?.focused) {
+    focusedLookupTurn++
+    focusedBanner = null
+    focusedLookupKey = ''
+    drawWorkspaceBanner()
+    for (const update of rowUpdaters) update()
+    return
+  }
+  const focused = orcaCtx.focused
+  const ref = focusedLinkedTaskRef()
+  if (ref) {
+    const key = `link|${focused.workspaceId}|${ref.repo}#${ref.number}|${ref.kind}`
+    if (!force && key === focusedLookupKey) return
+    focusedLookupKey = key
+    const mine = ++focusedLookupTurn
+    const res = await ask(orca.plugin.request('task', ref))
+    if (mine !== focusedLookupTurn) return
+    focusedBanner = res.ok
+      ? { task: res.value.task, checks: res.value.pull?.checks ?? [], branch: focused.branch, wsName: focused.displayName, source: 'link' }
+      : null
+    drawWorkspaceBanner()
+    for (const update of rowUpdaters) update()
+    openDetail?.setContext(orcaCtx, openTask ? findLinkedWorkspace(openTask) : null)
+    return
+  }
+  if (focused.repo && isImplicitMatchBranch(focused.branch)) {
+    const key = `branch|${focused.workspaceId}|${focused.repo.toLowerCase()}|${normalizeBranchRef(focused.branch)}`
+    if (!force && key === focusedLookupKey) return
+    focusedLookupKey = key
+    const mine = ++focusedLookupTurn
+    const res = await ask(orca.plugin.request('branchPull', { repo: focused.repo, branch: focused.branch, fresh: force }))
+    if (mine !== focusedLookupTurn) return
+    focusedBanner =
+      res.ok && res.value
+        ? { task: res.value.task, checks: res.value.checks, branch: focused.branch, wsName: focused.displayName, source: 'branch' }
+        : null
+    drawWorkspaceBanner()
+    for (const update of rowUpdaters) update()
+    openDetail?.setContext(orcaCtx, openTask ? findLinkedWorkspace(openTask) : null)
+    return
+  }
+  focusedLookupTurn++
+  focusedBanner = null
+  focusedLookupKey = ''
+  drawWorkspaceBanner()
+  for (const update of rowUpdaters) update()
+}
+
 function applyContext(next: OrcaContext): void {
   const prevRepo = autoDetectedRepo()
   orcaCtx = next
@@ -1141,6 +1220,7 @@ function applyContext(next: OrcaContext): void {
   drawWorkspaceBanner()
   for (const update of rowUpdaters) update()
   openDetail?.setContext(orcaCtx, openTask ? findLinkedWorkspace(openTask) : null)
+  void syncFocusedPull()
   if (prevRepo !== nextRepo && repoOverride === undefined) {
     drawToolbar()
     if (accountStatus.active && view.page !== 'projects') void load()
@@ -1160,6 +1240,9 @@ async function applyAccountStatus(status: AccountStatus, forceReload = false): P
   openTask = null
   detailExpanded = false
   selectedKey = null
+  focusedLookupTurn++
+  focusedBanner = null
+  focusedLookupKey = ''
   facts.clear()
   forget()
   if (!active) {

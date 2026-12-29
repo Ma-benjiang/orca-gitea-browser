@@ -38,6 +38,22 @@ export const keyOf = ({ repo, number }: Target) => `${repo}#${number}`
 export const shortRepoName = (repo: string) => (repo.includes('/') ? repo.split('/')[1] : repo)
 export const fullTime = (at: number) => (Number.isFinite(at) ? new Date(at).toLocaleString(orca.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 
+const DEFAULT_BRANCHES = new Set(['main', 'master', 'head'])
+
+export function normalizeBranchRef(raw: string | null | undefined): string {
+  if (!raw) return ''
+  let s = raw.trim()
+  const colon = s.indexOf(':')
+  if (colon >= 0) s = s.slice(colon + 1)
+  if (s.startsWith('refs/heads/')) s = s.slice('refs/heads/'.length)
+  return s.trim().toLowerCase()
+}
+
+export function isImplicitMatchBranch(raw: string | null | undefined): boolean {
+  const norm = normalizeBranchRef(raw)
+  return Boolean(norm && !DEFAULT_BRANCHES.has(norm))
+}
+
 export function relativeTime(at: number, now = Date.now()): string {
   if (!Number.isFinite(at)) return ''
   const seconds = Math.round((at - now) / 1000)
@@ -111,11 +127,25 @@ export function avatar(user: User, size = 20): HTMLElement {
 export const avatars = (users: User[], size = 20) => el('span', 'avatars', ...users.slice(0, 4).map((user) => avatar(user, size)), users.length > 4 && el('span', 'muted', `+${users.length - 4}`))
 
 // ---- Live Orca Workspace Pill
-export function workspacePill(ws: OrcaWorkspace, subtle = false, onOpen?: () => void): HTMLButtonElement {
+export function workspacePill(ws: OrcaWorkspace, subtle = false, onOpen?: () => void, isCurrent = false): HTMLButtonElement {
   const state = ws.status?.state ?? 'inactive'
   let tone = 'muted'
   let label = subtle ? '工作区' : ws.name || '打开工作区'
-  if (state === 'working') {
+  if (isCurrent) {
+    if (state === 'working') {
+      tone = 'accent'
+      label = subtle ? '当前·运行中' : '当前工作区 · 运行中'
+    } else if (state === 'permission') {
+      tone = 'warn'
+      label = subtle ? '当前·待确认' : '当前工作区 · 待确认'
+    } else if (state === 'done') {
+      tone = 'good'
+      label = subtle ? '当前·已完成' : '当前工作区 · 已完成'
+    } else {
+      tone = 'good'
+      label = subtle ? '当前工作区' : `当前 · ${ws.name || '工作区'}`
+    }
+  } else if (state === 'working') {
     tone = 'accent'
     label = subtle ? '运行中' : 'Agent 运行中'
   } else if (state === 'permission') {
@@ -125,9 +155,13 @@ export function workspacePill(ws: OrcaWorkspace, subtle = false, onOpen?: () => 
     tone = 'good'
     label = subtle ? '已完成' : '已完成'
   }
+  const branchHint = ws.branch ? ` (${ws.branch})` : ''
+  const tooltip = isCurrent
+    ? `当前 Orca 工作区：${ws.project ? `${ws.project} · ` : ''}${ws.name}${branchHint}`
+    : `切换到 Orca 工作区：${ws.project ? `${ws.project} · ` : ''}${ws.name}${branchHint}`
   const node = btn(label, {
-    className: `ws-pill tone-${tone} ${state === 'working' ? 'pulse' : ''}`,
-    label: `切换到 Orca 工作区：${ws.project ? `${ws.project} · ` : ''}${ws.name}`,
+    className: `ws-pill tone-${tone} ${isCurrent ? 'is-current ' : ''}${state === 'working' ? 'pulse' : ''}`.trim(),
+    label: tooltip,
     onclick: () => {
       if (onOpen) onOpen()
       else void ask(orca.plugin.request('openWorkspace', { workspaceId: ws.id })).then((res) => !res.ok && toast(res.error, true))

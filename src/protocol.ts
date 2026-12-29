@@ -60,6 +60,8 @@ export type Task = Omit<Item, 'labels' | 'author'> & {
   labels: Label[]
   assignees: User[]
   isPull: boolean
+  headBranch?: string | null
+  headRepo?: string | null
 }
 /** `partial`: Gitea cannot filter this way itself, and there was more than this plugin reads. */
 export type TaskPage = {
@@ -75,6 +77,8 @@ export type CheckState = 'success' | 'failure' | 'pending' | 'skipped'
 export type Check = { name: string; state: CheckState; description: string; url: string }
 export type PullFacts = {
   head: string
+  headRef?: string
+  headRepo?: string | null
   base: string
   sha: string
   additions: number
@@ -83,6 +87,15 @@ export type PullFacts = {
   mergeable: boolean
   reviewers: Reviewer[]
   checks: Check[]
+}
+export type WorkspacePull = {
+  task: Task
+  head: string
+  headRef: string
+  base: string
+  mergeable: boolean
+  checks: Check[]
+  source: 'branch'
 }
 export type MergeStyle = 'merge' | 'rebase' | 'rebase-merge' | 'squash' | 'fast-forward-only'
 export type RepoFacts = {
@@ -192,6 +205,7 @@ declare module 'orca' {
     openWorkspace: { input: { workspaceId: string }; output: Result<null> }
 
     tasks: { input: { filters: Filters; page: number }; output: Result<TaskPage> }
+    branchPull: { input: { repo: string; branch: string; fresh?: boolean }; output: Result<WorkspacePull | null> }
     task: { input: Target & { kind: Kind }; output: Result<TaskDetail> }
     pullFacts: { input: Target; output: Result<PullFacts> }
     diff: { input: Target; output: Result<Diff> }

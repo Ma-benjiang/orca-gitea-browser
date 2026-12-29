@@ -138,3 +138,52 @@ test('exposes Orca context, avatar, and records task workspace links with kind o
   assert.ok(opened.ok)
   assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'ws-1' }])
 })
+
+test('caches branchPull results and invalidates on fresh or setState', async () => {
+  let pullHits = 0
+  const transport: Transport = async (url, _token, call = {}) => {
+    if (url.pathname.endsWith('/user')) return json({ login: 'alice' })
+    if (call.method === 'PATCH') return { status: 204, total: null, text: '' }
+    if (url.pathname.endsWith('/pulls')) {
+      pullHits++
+      return json([
+        {
+          number: 9,
+          title: 'Branch PR',
+          state: 'open',
+          html_url: 'https://git.test/org/app/pulls/9',
+          updated_at: '2026-12-01T00:00:00Z',
+          head: { label: 'org:feat/cache', ref: 'feat/cache', sha: 'abc', repo: { full_name: 'org/app' } },
+          base: { label: 'main', ref: 'main' }
+        }
+      ])
+    }
+    if (url.pathname.endsWith('/status')) return json({ statuses: [] })
+    return json([])
+  }
+  const worker = await mountWorker(
+    {
+      default: (orca) =>
+        start(orca, transport, async () => '{"ok":true,"result":{}}', {
+          pollIntervalMs: 0,
+          discover: async () => ({
+            logins: [{ name: 'work', url: 'https://git.test', login: 'alice', token: 't', sshHost: 'git.test', isDefault: true, source: 'tea' }],
+            checkedPaths: []
+          })
+        })
+    },
+    { host: mockHost() }
+  )
+
+  const first = await worker.request('branchPull', { repo: 'org/app', branch: 'feat/cache' })
+  const second = await worker.request('branchPull', { repo: 'org/app', branch: 'FEAT/CACHE' })
+  assert.ok(first.ok && second.ok && first.value?.task.number === 9 && second.value?.task.number === 9)
+  assert.equal(pullHits, 1)
+
+  await worker.request('branchPull', { repo: 'org/app', branch: 'feat/cache', fresh: true })
+  assert.equal(pullHits, 2)
+
+  await worker.request('setState', { repo: 'org/app', number: 9, kind: 'pulls', state: 'closed' })
+  await worker.request('branchPull', { repo: 'org/app', branch: 'feat/cache' })
+  assert.equal(pullHits, 3)
+})

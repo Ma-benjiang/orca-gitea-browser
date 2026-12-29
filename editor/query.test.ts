@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { decodeGitPath, parseDiff, toSplitRows } from './diff'
 import { parse } from './markdown'
-import { checkSummary } from './parts'
+import { checkSummary, isImplicitMatchBranch, normalizeBranchRef } from './parts'
 import { blank, formatQuery, pageNumbers, parseQuery } from './query'
 
 test('reads a query and writes the same one back', () => {
@@ -57,4 +57,14 @@ test('summarizes all-skipped checks as muted instead of 0 passed', () => {
   assert.equal(summary.tone, 'muted')
   assert.equal(summary.text, '2 已跳过')
   assert.equal(summary.empty, false)
+})
+
+test('normalizes branch refs and ignores default branches for implicit matching', () => {
+  assert.equal(normalizeBranchRef('owner:refs/heads/Feat/Auth'), 'feat/auth')
+  assert.equal(normalizeBranchRef('refs/heads/main'), 'main')
+  assert.equal(normalizeBranchRef('  '), '')
+  assert.equal(isImplicitMatchBranch('main'), false)
+  assert.equal(isImplicitMatchBranch('owner:master'), false)
+  assert.equal(isImplicitMatchBranch('refs/heads/HEAD'), false)
+  assert.equal(isImplicitMatchBranch('owner:feat/auth'), true)
 })

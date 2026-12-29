@@ -154,3 +154,112 @@ test('fetches pictures only from the server, without the token', async () => {
   assert.deepEqual(await worker.request('avatar', { url: 'https://other.test/avatars/1' }), { ok: true, value: null })
   assert.equal(seen.length, 1)
 })
+
+test('uses /pulls for clean single-repo PR lists and extracts branch refs', async () => {
+  const { worker, seen } = await setup(() =>
+    json([
+      {
+        number: 12,
+        title: 'Add feature',
+        state: 'open',
+        draft: true,
+        merged: false,
+        html_url: 'https://git.test/a/b/pulls/12',
+        updated_at: '2026-12-01T00:00:00Z',
+        user: { login: 'ann' },
+        head: { label: 'ann:refs/heads/feat/login', ref: 'ann:feat/login', sha: 'sha12', repo: { full_name: 'a/b' } },
+        base: { label: 'main', ref: 'main' }
+      }
+    ], 1)
+  )
+  const res = await worker.request('tasks', { filters: filters({ repo: 'a/b' }), page: 1 })
+  assert.ok(res.ok)
+  if (!res.ok) return
+  assert.equal(seen[0].path, '/repos/a/b/pulls?state=open&limit=30&page=1')
+  assert.equal(res.value.items[0].isPull, true)
+  assert.equal(res.value.items[0].draft, true)
+  assert.equal(res.value.items[0].merged, false)
+  assert.equal(res.value.items[0].headBranch, 'feat/login')
+  assert.equal(res.value.items[0].headRepo, 'a/b')
+})
+
+test('finds PRs by branch safely, ignoring defaults and forks, and preferring merged closed PRs', async () => {
+  let mode: 'open' | 'closed-fallback' | 'status-404' = 'open'
+  const { worker, seen } = await setup((url) => {
+    if (url.pathname.endsWith('/status')) {
+      if (mode === 'status-404') return json({ message: 'missing' }, null, 404)
+      return json({ statuses: [{ context: 'ci/build', status: 'success', description: 'ok' }] })
+    }
+    const state = url.searchParams.get('state')
+    if (state === 'open') {
+      if (mode === 'closed-fallback') return json([])
+      return json([
+        {
+          number: 5,
+          title: 'Fork PR',
+          state: 'open',
+          html_url: 'https://git.test/a/b/pulls/5',
+          updated_at: '2026-12-01T00:00:00Z',
+          head: { label: 'fork:feat/login', ref: 'feat/login', sha: 'forksha', repo: { full_name: 'fork/b' } },
+          base: { label: 'main', ref: 'main' }
+        },
+        {
+          number: 8,
+          title: 'Real PR',
+          state: 'open',
+          mergeable: true,
+          html_url: 'https://git.test/a/b/pulls/8',
+          updated_at: '2026-12-01T01:00:00Z',
+          head: { label: 'a:feat/login', ref: 'feat/login', sha: 'realsha', repo: { full_name: 'a/b' } },
+          base: { label: 'main', ref: 'main' }
+        }
+      ])
+    }
+    return json([
+      {
+        number: 3,
+        title: 'Closed unmerged',
+        state: 'closed',
+        merged: false,
+        html_url: 'https://git.test/a/b/pulls/3',
+        updated_at: '2026-12-01T00:00:00Z',
+        head: { label: 'a:old-branch', ref: 'old-branch', sha: 's3', repo: { full_name: 'a/b' } },
+        base: { label: 'main', ref: 'main' }
+      },
+      {
+        number: 4,
+        title: 'Merged one',
+        state: 'closed',
+        merged: true,
+        html_url: 'https://git.test/a/b/pulls/4',
+        updated_at: '2026-12-01T00:30:00Z',
+        head: { label: 'a:old-branch', ref: 'old-branch', sha: 's4', repo: { full_name: 'a/b' } },
+        base: { label: 'main', ref: 'main' }
+      }
+    ])
+  })
+
+  // Ignores default branches without making HTTP requests
+  assert.deepEqual(await worker.request('branchPull', { repo: 'a/b', branch: 'main' }), { ok: true, value: null })
+  assert.deepEqual(await worker.request('branchPull', { repo: 'a/b', branch: 'refs/heads/master' }), { ok: true, value: null })
+  assert.equal(seen.length, 0)
+
+  // Matches same-repo PR over fork PR and attaches checks
+  const openRes = await worker.request('branchPull', { repo: 'a/b', branch: 'feat/login' })
+  assert.ok(openRes.ok && openRes.value !== null)
+  if (!openRes.ok || !openRes.value) return
+  assert.equal(openRes.value.task.number, 8)
+  assert.equal(openRes.value.headRef, 'feat/login')
+  assert.equal(openRes.value.source, 'branch')
+  assert.equal(openRes.value.checks[0]?.state, 'success')
+
+  // Falls back to closed PRs and prefers merged over unmerged closed
+  mode = 'closed-fallback'
+  const closedRes = await worker.request('branchPull', { repo: 'a/b', branch: 'old-branch' })
+  assert.ok(closedRes.ok && closedRes.value?.task.number === 4 && closedRes.value.task.merged === true)
+
+  // Survives commit status 404
+  mode = 'status-404'
+  const noStatus = await worker.request('branchPull', { repo: 'a/b', branch: 'old-branch', fresh: true })
+  assert.ok(noStatus.ok && noStatus.value?.task.number === 4 && noStatus.value.checks.length === 0)
+})

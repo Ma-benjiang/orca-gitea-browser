@@ -1,7 +1,7 @@
 // What the task page reads from and writes to Gitea.
 import { call, itemPath, readJson, repoPath, type Params, type Server, type Transport } from './gitea'
 import type {
-  Board, Check, CheckState, Column, Diff, Filters, Kind, Label, MergeStyle, PullFacts, Remark, RepoFacts, Reviewer, ReviewEvent, Target, Task, TaskDetail, TaskPage, User, Verdict
+  Board, Check, CheckState, Column, Diff, Filters, Kind, Label, MergeStyle, PullFacts, Remark, RepoFacts, Reviewer, ReviewEvent, Target, Task, TaskDetail, TaskPage, User, Verdict, WorkspacePull
 } from './protocol'
 
 export const PAGE_SIZE = 30
@@ -16,6 +16,7 @@ const MAX_DIFF = 240_000
 const MAX_AVATAR = 700_000
 
 type RawUser = { login: string; full_name?: string; avatar_url?: string }
+type RawHead = { label?: string; ref?: string; sha?: string; repo?: { full_name?: string } | null }
 type RawTask = {
   number: number
   title: string
@@ -31,9 +32,14 @@ type RawTask = {
   updated_at: string
   repository?: { full_name: string } | null
   pull_request?: { merged?: boolean; draft?: boolean } | null
+  head?: RawHead | null
+  base?: { label?: string; ref?: string } | null
+  merged?: boolean
+  draft?: boolean
+  mergeable?: boolean
 }
 type RawPull = {
-  head: { label: string; ref: string; sha: string }
+  head: { label: string; ref: string; sha: string; repo?: { full_name?: string } | null }
   base: { label: string; ref: string }
   mergeable: boolean
   additions?: number
@@ -63,14 +69,36 @@ function toLabels(raw?: Label[] | null): Label[] {
   return (raw ?? []).filter(({ name }) => !seen.has(name) && seen.add(name)).map(({ id, name, color }) => ({ id, name, color }))
 }
 
+const DEFAULT_BRANCHES = new Set(['main', 'master', 'head'])
+
+export function stripBranchRef(raw: string | null | undefined): string {
+  if (!raw) return ''
+  let s = raw.trim()
+  const colon = s.indexOf(':')
+  if (colon >= 0) s = s.slice(colon + 1)
+  if (s.startsWith('refs/heads/')) s = s.slice('refs/heads/'.length)
+  return s.trim()
+}
+
+export function normalizeBranchRef(raw: string | null | undefined): string {
+  return stripBranchRef(raw).toLowerCase()
+}
+
+export function isImplicitMatchBranch(raw: string | null | undefined): boolean {
+  const norm = normalizeBranchRef(raw)
+  return Boolean(norm && !DEFAULT_BRANCHES.has(norm))
+}
+
 const toTask = (raw: RawTask, repo: string | null): Task => ({
   repo: raw.repository?.full_name ?? repo ?? '',
   number: raw.number,
   title: raw.title,
   state: raw.state,
-  draft: raw.pull_request?.draft === true,
-  merged: raw.pull_request?.merged === true,
-  isPull: Boolean(raw.pull_request) || /\/pulls\/\d+$/.test(raw.html_url),
+  draft: raw.pull_request?.draft === true || raw.draft === true,
+  merged: raw.pull_request?.merged === true || raw.merged === true,
+  isPull: Boolean(raw.pull_request || raw.head) || /\/pulls\/\d+$/.test(raw.html_url),
+  headBranch: raw.head ? stripBranchRef(raw.head.ref || raw.head.label) || null : null,
+  headRepo: raw.head?.repo?.full_name ?? null,
   author: toUser(raw.user),
   labels: toLabels(raw.labels),
   assignees: (raw.assignees ?? []).map(toUser),
@@ -151,6 +179,8 @@ export function createTasks(transport: Transport) {
       reviews,
       facts: {
         head: pull.head.label || pull.head.ref,
+        headRef: stripBranchRef(pull.head.ref || pull.head.label),
+        headRepo: pull.head.repo?.full_name ?? null,
         base: pull.base.label || pull.base.ref,
         sha: pull.head.sha,
         additions: pull.additions ?? 0,
@@ -170,28 +200,43 @@ export function createTasks(transport: Transport) {
       const [author, assignee, reviewer, reviewedBy, mentions] = [filters.author, filters.assignee, filters.reviewer, filters.reviewedBy, filters.mentions].map(login)
       for (const other of [reviewer, reviewedBy]) if (other && other !== me) throw new Error('Gitea 只能按“我”筛选 Reviewer。请用 review-requested:@me 或 reviewed-by:@me。')
       if (mentions && mentions !== me && !repo) throw new Error('没有指定 repo 时，只能用 mentions:@me。')
+      // For clean single-repo PR browsing, `/pulls` directly includes head/base branch refs.
+      const usePullsEndpoint =
+        kind === 'pulls' &&
+        Boolean(repo) &&
+        !filters.text &&
+        !author &&
+        !assignee &&
+        !reviewer &&
+        !reviewedBy &&
+        !mentions &&
+        filters.labels.length === 0
       // Only the search across repositories knows about reviews, and only one repository's list about other people.
       const across = !repo || Boolean(reviewer || reviewedBy)
-      const params: Params = { type: kind, state: filters.state === 'merged' ? 'closed' : filters.state, q: filters.text, labels: filters.labels.join(','), created_by: author ?? undefined }
+      const params: Params = usePullsEndpoint
+        ? { state: filters.state === 'merged' ? 'closed' : filters.state }
+        : { type: kind, state: filters.state === 'merged' ? 'closed' : filters.state, q: filters.text, labels: filters.labels.join(','), created_by: author ?? undefined }
       const tests: ((task: Task) => boolean)[] = []
-      if (across) {
-        if (reviewer) params.review_requested = 'true'
-        if (reviewedBy) params.reviewed = 'true'
-        if (mentions) params.mentioned = 'true'
-        if (assignee === me) params.assigned = 'true'
-        else if (assignee) tests.push((task) => task.assignees.some((user) => user.login === assignee))
-        if (repo) {
-          params.owner = repo.split('/')[0]
-          tests.push((task) => task.repo === repo)
+      if (!usePullsEndpoint) {
+        if (across) {
+          if (reviewer) params.review_requested = 'true'
+          if (reviewedBy) params.reviewed = 'true'
+          if (mentions) params.mentioned = 'true'
+          if (assignee === me) params.assigned = 'true'
+          else if (assignee) tests.push((task) => task.assignees.some((user) => user.login === assignee))
+          if (repo) {
+            params.owner = repo.split('/')[0]
+            tests.push((task) => task.repo === repo)
+          }
+        } else {
+          params.assigned_by = assignee ?? undefined
+          params.mentioned_by = mentions ?? undefined
         }
-      } else {
-        params.assigned_by = assignee ?? undefined
-        params.mentioned_by = mentions ?? undefined
       }
       if (filters.state === 'merged') tests.push((task) => task.merged)
       if (kind === 'pulls' && filters.draft !== null) tests.push((task) => task.draft === filters.draft)
 
-      const path = across ? '/repos/issues/search' : `${repoPath(repo!)}/issues`
+      const path = usePullsEndpoint ? `${repoPath(repo!)}/pulls` : across ? '/repos/issues/search' : `${repoPath(repo!)}/issues`
       if (repo) repoPath(repo)
       if (tests.length === 0) {
         const { data, total } = await read<RawTask[] | null>(server, path, { ...params, limit: PAGE_SIZE, page })
@@ -236,6 +281,47 @@ export function createTasks(transport: Transport) {
         page: 1
       })
       return total ?? (data?.length ?? 0)
+    },
+
+    async findPullByBranch(server: Server, repo: string, branch: string): Promise<WorkspacePull | null> {
+      const base = repoPath(repo)
+      if (!isImplicitMatchBranch(branch)) return null
+      const target = normalizeBranchRef(branch)
+      const repoLower = repo.toLowerCase()
+      const matchesBranch = (raw: RawTask): boolean => {
+        if (raw.head?.repo?.full_name && raw.head.repo.full_name.toLowerCase() !== repoLower) return false
+        return normalizeBranchRef(raw.head?.ref || raw.head?.label) === target
+      }
+      let hit: RawTask | null = null
+      let seen = 0
+      for (let page = 1; page <= 2; page++) {
+        const { data, total } = await read<RawTask[] | null>(server, `${base}/pulls`, { state: 'open', sort: 'recentupdate', limit: BATCH, page })
+        const rows = data ?? []
+        seen += rows.length
+        hit = rows.find(matchesBranch) ?? null
+        if (hit || rows.length === 0 || (total !== null && seen >= total) || (total === null && rows.length < BATCH)) break
+      }
+      if (!hit) {
+        const { data } = await read<RawTask[] | null>(server, `${base}/pulls`, { state: 'closed', sort: 'recentupdate', limit: BATCH, page: 1 })
+        const closedMatches = (data ?? []).filter(matchesBranch)
+        hit = closedMatches.find((raw) => raw.merged === true || raw.pull_request?.merged === true) ?? closedMatches[0] ?? null
+      }
+      if (!hit) return null
+      const status = hit.head?.sha
+        ? await read<{ statuses?: RawStatus[] | null }>(server, `${base}/commits/${encodeURIComponent(hit.head.sha)}/status`, { limit: BATCH }).catch(() => ({
+            data: { statuses: [] as RawStatus[] },
+            total: null
+          }))
+        : { data: { statuses: [] as RawStatus[] }, total: null }
+      return {
+        task: toTask(hit, repo),
+        head: hit.head?.label || hit.head?.ref || branch,
+        headRef: stripBranchRef(hit.head?.ref || hit.head?.label || branch),
+        base: hit.base?.label || hit.base?.ref || '',
+        mergeable: hit.mergeable === true,
+        checks: (status.data.statuses ?? []).map(toCheck),
+        source: 'branch'
+      }
     },
 
     pullFacts: async (server: Server, target: Target): Promise<PullFacts> => (await pullFacts(server, target)).facts,

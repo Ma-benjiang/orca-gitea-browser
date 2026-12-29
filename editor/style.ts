@@ -146,15 +146,38 @@ kbd{
   background:var(--surface2);color:var(--orca-foreground);flex:none;
 }
 
-/* ---- Current Workspace Banner */
+/* ---- Current Workspace PR Card */
 .ws-banner-wrap{padding:8px 8px 0;flex:none}
-.ws-banner{
-  width:100%;height:30px;padding:0 10px;border-radius:8px;justify-content:flex-start;
-  border:1px solid var(--hairline);background:var(--surface1);font-size:11.5px;font-weight:400;
-  color:var(--orca-muted-foreground);gap:7px;
+.ws-pr-card{
+  width:100%;height:auto;padding:7px 10px;border-radius:8px;
+  display:flex;flex-direction:column;align-items:stretch;gap:3px;text-align:left;
+  border:1px solid color-mix(in srgb,var(--good) 28%,var(--hairline));
+  background:color-mix(in srgb,var(--good) 6%,var(--surface1));
+  transition:background .12s,border-color .12s;
 }
-.ws-banner:hover{background:var(--surface2);color:var(--orca-foreground)}
-.ws-banner strong{color:var(--orca-foreground);font-weight:500}
+.ws-pr-card:hover{background:color-mix(in srgb,var(--good) 11%,var(--surface1));border-color:color-mix(in srgb,var(--good) 42%,var(--hairline))}
+.ws-pr-card.selected{background:var(--surface2);border-color:color-mix(in srgb,var(--good) 48%,var(--hairline))}
+.ws-pr-top{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px}
+.ws-current-tag{
+  flex:none;padding:0 6px;height:17px;line-height:17px;border-radius:999px;
+  font-size:10px;font-weight:500;color:var(--good);
+  background:color-mix(in srgb,var(--good) 15%,transparent);
+}
+.ws-pr-check{display:inline-flex;align-items:center;flex:none}
+.ws-pr-title{font-size:12px;font-weight:500;color:var(--orca-foreground);line-height:1.35}
+
+.feed-item.is-current-ws{
+  border-color:color-mix(in srgb,var(--good) 26%,transparent);
+  background:color-mix(in srgb,var(--good) 5%,transparent);
+}
+.feed-item.is-current-ws:hover{background:color-mix(in srgb,var(--good) 9%,var(--hover))}
+.feed-item.is-current-ws.selected{
+  background:var(--surface2);
+  border-color:color-mix(in srgb,var(--good) 42%,transparent);
+}
+.list.is-table .row.is-current-ws:not(.heading){
+  --bg:color-mix(in srgb,var(--good) 5%,var(--orca-background));
+}
 
 /* ---- Alerts */
 .alert{
@@ -590,6 +613,9 @@ textarea{resize:vertical;line-height:1.5}
   .top-action{width:28px;padding:0}
   .top-action span{display:none}
   .key-pill{padding:0 5px;max-width:155px}
+  .preset-strip{gap:1px}
+  .repo-btn{max-width:98px}
+  .preset{padding:0 5.5px}
 }
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--orca-muted-foreground) 32%,transparent) transparent}
 

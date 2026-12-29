@@ -151,7 +151,7 @@ export type DetailOptions = {
   onLaunched?: () => void
   onback: () => void
   onchanged: () => void
-  findLinked?: (task: Task, headBranch?: string) => OrcaWorkspace | null
+  findLinked?: (task: Task, headBranch?: string | null, headRepo?: string | null) => OrcaWorkspace | null
 }
 
 export function detailPage(start: Task, initialTab: Tab, options: DetailOptions): DetailPage {
@@ -184,15 +184,22 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
   }
 
   const resolveLinked = (): OrcaWorkspace | null => {
-    if (linkedWs) return linkedWs
-    if (options.findLinked) return options.findLinked(task, full?.pull?.head)
-    return null
+    if (options.findLinked) {
+      const found = options.findLinked(
+        task,
+        full?.pull?.headRef || full?.pull?.head || task.headBranch,
+        full?.pull?.headRepo ?? task.headRepo
+      )
+      if (found) return found
+    }
+    return linkedWs
   }
 
   function drawHead(): void {
     const facts = full?.pull ?? null
     const mergeState = facts && task.state === 'open' ? mergeSummary(task, facts) : null
     const ws = resolveLinked()
+    const isCurrentWs = Boolean(ws && ws.id === context?.focused?.workspaceId)
     const keyPill = btn(`${shortRepoName(task.repo)} / #${task.number}`, {
       className: 'ghost tiny mono key-pill',
       label: `复制 ${keyOf(task)}`,
@@ -235,7 +242,7 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
         keyPill,
         btn(null, { icon: 'external-link', className: 'ghost square narrow-hide', label: '在浏览器中打开', onclick: () => openExternal(task.url) }),
         el('span', 'grow'),
-        ws && workspacePill(ws, false, options.onOpenWorkspace ? () => options.onOpenWorkspace!(ws.id) : undefined),
+        ws && workspacePill(ws, false, options.onOpenWorkspace ? () => options.onOpenWorkspace!(ws.id) : undefined, isCurrentWs),
         ...(facts && task.state === 'open'
           ? [
               btn('Review', { icon: 'message-square', className: 'outline compact-hide', onclick: () => submitReview(task, facts, changed) }),

@@ -5,8 +5,8 @@ import { followButtonSetting, placeButton, type StatusBadge } from './button'
 import { createClient, httpsTransport, normalizeUrl, type Server, type Transport } from './gitea'
 import { launch, places, type Run, runOrca } from './orca-cli'
 import { openSoon } from './open'
-import type { AccountStatus, FocusedWorkspace, Kind, OrcaContext, OrcaWorkspace, Result, TaskLink } from './protocol'
-import { createTasks } from './tasks'
+import type { AccountStatus, FocusedWorkspace, Kind, OrcaContext, OrcaWorkspace, Result, TaskLink, WorkspacePull } from './protocol'
+import { createTasks, normalizeBranchRef } from './tasks'
 import {
   detectRepoFromCwd,
   discoverLogins,
@@ -24,6 +24,7 @@ const SELECTED_LOGIN = 'selectedLogin'
 const LINKS = 'taskLinks'
 const MAX_LINKS = 200
 const DEFAULT_POLL_MS = 3 * 60_000
+const BRANCH_PULL_TTL_MS = 20_000
 
 const NOT_CONFIGURED_MESSAGE = '未检测到 Gitea 登录配置。请在本机运行 tea login add，或设置 GITEA_URL / GITEA_TOKEN 环境变量。'
 
@@ -50,6 +51,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
   const gitea = createClient(transport)
   const tasks = createTasks(transport)
   const profileCache = new Map<string, { login: string; avatar: string }>()
+  const branchPullCache = new Map<string, { at: number; value: WorkspacePull | null }>()
   let lastBadge: StatusBadge | undefined
   let disposed = false
   let contextTimer: ReturnType<typeof setTimeout> | undefined
@@ -314,6 +316,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
   orca.panels.handle('account', () => settle(buildAccountStatus))
   orca.panels.handle('selectLogin', ({ name }) =>
     settle(async () => {
+      branchPullCache.clear()
       await orca.storage.set(SELECTED_LOGIN, name)
       const status = await buildAccountStatus()
       orca.panels.post('account.changed', status)
@@ -326,6 +329,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
       const candidate = { url: normalizeUrl(input.url), token: input.token.trim() }
       if (!/^[\x21-\x7e]+$/.test(candidate.token)) throw new Error('请输入有效的 token。')
       const login = await gitea.login(candidate)
+      branchPullCache.clear()
       // The old address must never be paired with the new token, or the other way around.
       await orca.storage.delete(MANUAL_ACCOUNT)
       await orca.secrets.set(TOKEN, candidate.token)
@@ -340,6 +344,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
   )
   orca.panels.handle('disconnect', () =>
     settle(async () => {
+      branchPullCache.clear()
       await orca.storage.delete(MANUAL_ACCOUNT)
       await orca.secrets.delete(TOKEN)
       const selectedName = await readSelectedName()
@@ -368,6 +373,21 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
       return tasks.list(server, login, filters, page)
     })
   )
+  orca.panels.handle('branchPull', ({ repo, branch, fresh }) =>
+    settle(async () => {
+      const { server } = await requireServer()
+      const key = `${server.url}|${repo.toLowerCase()}|${normalizeBranchRef(branch)}`
+      const cached = !fresh ? branchPullCache.get(key) : undefined
+      if (cached && Date.now() - cached.at < BRANCH_PULL_TTL_MS) return cached.value
+      const value = await tasks.findPullByBranch(server, repo, branch)
+      branchPullCache.set(key, { at: Date.now(), value })
+      if (branchPullCache.size > 100) {
+        const oldest = branchPullCache.keys().next().value
+        if (oldest !== undefined) branchPullCache.delete(oldest)
+      }
+      return value
+    })
+  )
   orca.panels.handle('task', ({ kind, ...target }) => settle(async () => tasks.detail((await requireServer()).server, kind, target)))
   orca.panels.handle('pullFacts', (target) => settle(async () => tasks.pullFacts((await requireServer()).server, target)))
   orca.panels.handle('diff', (target) => settle(async () => tasks.diff((await requireServer()).server, target)))
@@ -382,6 +402,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
   orca.panels.handle('setState', ({ kind, state, ...target }) =>
     settle(async () => {
       await tasks.setState((await requireServer()).server, kind, target, state)
+      branchPullCache.clear()
       refreshBadgeSoon()
       return null
     })
@@ -398,6 +419,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
   orca.panels.handle('review', ({ event, body, sha, ...target }) =>
     settle(async () => {
       await tasks.review((await requireServer()).server, target, event, body, sha)
+      branchPullCache.clear()
       refreshBadgeSoon()
       return null
     })
@@ -405,6 +427,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
   orca.panels.handle('merge', ({ repo, number, ...options }) =>
     settle(async () => {
       await tasks.merge((await requireServer()).server, { repo, number }, options)
+      branchPullCache.clear()
       refreshBadgeSoon()
       return null
     })
