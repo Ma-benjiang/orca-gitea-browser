@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "gitea-browser",
   "name": "Gitea Browser",
-  "version": "0.9.1",
-  "description": "Unofficial Gitea client in the layout of Orca's Tasks page: pull requests, issues, reviews, diffs and boards of a self-hosted Gitea, in the sidebar or a tab. Can write to Gitea and start agents. 简体中文界面。",
+  "version": "0.10.0",
+  "description": "Unofficial Gitea client for Orca: auto-discovers tea CLI logins, links live Orca workspaces, and brings PRs, issues, reviews, split/unified diffs, and boards to the sidebar or a tab. Can write to Gitea and start agents. 简体中文界面。",
   "engines": {
     "orca": ">=1.4.300"
   },
@@ -76,6 +76,17 @@
         "path": "themes/gitea-dark.json"
       }
     ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      },
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
     "settings": [
       {
         "key": "button",
@@ -108,6 +119,20 @@
           "右侧边栏",
           "主面板标签页"
         ]
+      },
+      {
+        "key": "autoRepo",
+        "title": "自动匹配当前工作区仓库",
+        "description": "根据当前聚焦的 Orca 工作区 Git 远程地址自动筛选对应的 Gitea 仓库。",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "statusBadge",
+        "title": "状态栏显示待审计数",
+        "description": "在状态栏的 Gitea 按钮旁显示待你 Review 的开放 PR 数量。",
+        "type": "boolean",
+        "default": true
       }
     ]
   },

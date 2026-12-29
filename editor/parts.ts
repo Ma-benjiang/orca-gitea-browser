@@ -1,6 +1,6 @@
 // What the list and the detail page both draw, and the calls behind it.
-import type { Check, CheckState, Label, PullFacts, RepoFacts, Result, Reviewer, Target, Task, User, Verdict } from '../src/protocol'
-import { type Child, el, icon, toast } from './dom'
+import type { Check, CheckState, Label, OrcaWorkspace, PullFacts, RepoFacts, Result, Reviewer, Target, Task, User, Verdict } from '../src/protocol'
+import { btn, type Child, el, icon, toast } from './dom'
 import { type Inline, parse } from './markdown'
 
 export async function ask<T>(request: Promise<Result<T>>): Promise<Result<T>> {
@@ -12,10 +12,14 @@ export async function ask<T>(request: Promise<Result<T>>): Promise<Result<T>> {
 }
 
 export function openExternal(url: string): void {
+  if (!/^(https?:|mailto:)/i.test(url)) {
+    toast('已阻止不安全的外部链接。', true)
+    return
+  }
   void orca.shell?.openExternal(url).catch((cause: unknown) => toast(cause instanceof Error ? cause.message : '无法打开浏览器。', true))
 }
 
-export async function copy(text: string): Promise<void> {
+export async function copy(text: string, message = '已复制链接'): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -25,19 +29,30 @@ export async function copy(text: string): Promise<void> {
     area.select()
     const copied = document.execCommand('copy')
     area.remove()
-    if (!copied) return toast(`无法复制。网址：${text}`, true)
+    if (!copied) return toast(`无法复制。内容：${text}`, true)
   }
-  toast('已复制链接')
+  toast(message)
 }
 
 export const keyOf = ({ repo, number }: Target) => `${repo}#${number}`
-export const fullTime = (at: number) => new Date(at).toLocaleString(orca.locale, { dateStyle: 'medium', timeStyle: 'short' })
+export const shortRepoName = (repo: string) => (repo.includes('/') ? repo.split('/')[1] : repo)
+export const fullTime = (at: number) => (Number.isFinite(at) ? new Date(at).toLocaleString(orca.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 
 export function relativeTime(at: number, now = Date.now()): string {
+  if (!Number.isFinite(at)) return ''
   const seconds = Math.round((at - now) / 1000)
   const units: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31_536_000], ['month', 2_592_000], ['day', 86_400], ['hour', 3_600], ['minute', 60]]
   const [unit, size] = units.find(([, length]) => Math.abs(seconds) >= length) ?? ['second', 1]
   return new Intl.RelativeTimeFormat(orca.locale, { numeric: 'auto', style: 'short' }).format(Math.trunc(seconds / size), unit)
+}
+
+export function shortRelativeTime(at: number, now = Date.now()): string {
+  if (!Number.isFinite(at)) return ''
+  const seconds = Math.max(0, Math.round((now - at) / 1000))
+  if (seconds < 60) return '刚刚'
+  const units: [number, string][] = [[31_536_000, 'y'], [2_592_000, 'mo'], [86_400, 'd'], [3_600, 'h'], [60, 'm']]
+  const [size, suffix] = units.find(([length]) => seconds >= length) ?? [60, 'm']
+  return `${Math.max(1, Math.trunc(seconds / size))}${suffix}`
 }
 
 // ---- Remembered answers
@@ -95,13 +110,41 @@ export function avatar(user: User, size = 20): HTMLElement {
 
 export const avatars = (users: User[], size = 20) => el('span', 'avatars', ...users.slice(0, 4).map((user) => avatar(user, size)), users.length > 4 && el('span', 'muted', `+${users.length - 4}`))
 
-// ---- States
-type Tone = 'open' | 'merged' | 'closed' | 'draft'
-export const toneOf = (task: Task): Tone => (task.merged ? 'merged' : task.state !== 'open' ? 'closed' : task.draft ? 'draft' : 'open')
-const TONE_TEXT: Record<Tone, string> = { open: 'Open', merged: 'Merged', closed: 'Closed', draft: 'Draft' }
-export const isPull = (task: Task) => /\/pulls\/\d+$/.test(task.url)
+// ---- Live Orca Workspace Pill
+export function workspacePill(ws: OrcaWorkspace, subtle = false, onOpen?: () => void): HTMLButtonElement {
+  const state = ws.status?.state ?? 'inactive'
+  let tone = 'muted'
+  let label = subtle ? '工作区' : ws.name || '打开工作区'
+  if (state === 'working') {
+    tone = 'accent'
+    label = subtle ? '运行中' : 'Agent 运行中'
+  } else if (state === 'permission') {
+    tone = 'warn'
+    label = subtle ? '待确认' : '等待确认'
+  } else if (state === 'done') {
+    tone = 'good'
+    label = subtle ? '已完成' : '已完成'
+  }
+  const node = btn(label, {
+    className: `ws-pill tone-${tone} ${state === 'working' ? 'pulse' : ''}`,
+    label: `切换到 Orca 工作区：${ws.project ? `${ws.project} · ` : ''}${ws.name}`,
+    onclick: () => {
+      if (onOpen) onOpen()
+      else void ask(orca.plugin.request('openWorkspace', { workspaceId: ws.id })).then((res) => !res.ok && toast(res.error, true))
+    }
+  })
+  node.prepend(el('i', 'ws-dot'))
+  node.append(icon('arrow-up-right', 11))
+  return node
+}
 
-export function stateIcon(task: Task, size = 12): SVGSVGElement {
+// ---- States
+export type Tone = 'open' | 'merged' | 'closed' | 'draft'
+export const toneOf = (task: Pick<Task, 'merged' | 'state' | 'draft'>): Tone => (task.merged ? 'merged' : task.state !== 'open' ? 'closed' : task.draft ? 'draft' : 'open')
+export const TONE_TEXT: Record<Tone, string> = { open: 'Open', merged: '已合并', closed: '已关闭', draft: 'Draft' }
+export const isPull = (task: Pick<Task, 'url' | 'isPull'>) => (typeof task.isPull === 'boolean' ? task.isPull : /\/pulls\/\d+$/.test(task.url))
+
+export function stateIcon(task: Pick<Task, 'url' | 'isPull' | 'merged' | 'state' | 'draft'>, size = 12): SVGSVGElement {
   const tone = toneOf(task)
   if (!isPull(task)) return icon(tone === 'open' ? 'circle-dot' : 'circle-check', size)
   return icon(tone === 'merged' ? 'git-merge' : tone === 'draft' ? 'git-pull-request-draft' : 'git-pull-request', size)
@@ -120,42 +163,52 @@ export function labelChip({ name, color }: Label): HTMLElement {
   return chip
 }
 
-export const VERDICT: Record<Verdict, { text: string; icon: string; tone: string }> = {
-  approved: { text: 'Approved', icon: 'circle-check', tone: 'good' },
-  changes: { text: 'Changes requested', icon: 'circle-x', tone: 'bad' },
-  commented: { text: 'Commented', icon: 'message-square', tone: 'muted' },
-  waiting: { text: 'Review pending', icon: 'clock', tone: 'warn' }
+export function labelDot({ name, color }: Label): HTMLElement {
+  const node = el('span', { className: 'label-dot', title: name }, el('i'), el('span', 'truncate', name))
+  const hex = color.replace(/^#/, '')
+  if (/^[0-9a-f]{6}$/i.test(hex)) node.style.setProperty('--c', `#${hex}`)
+  return node
 }
 
-export function reviewSummary(reviewers: Reviewer[]): { text: string; tone: string } {
+export const VERDICT: Record<Verdict, { text: string; icon: string; tone: string }> = {
+  approved: { text: '已批准', icon: 'circle-check', tone: 'good' },
+  changes: { text: '需修改', icon: 'circle-x', tone: 'bad' },
+  commented: { text: '已评论', icon: 'message-square', tone: 'muted' },
+  waiting: { text: '待审', icon: 'clock', tone: 'warn' }
+}
+
+export function reviewSummary(reviewers: Reviewer[]): { text: string; icon: string; tone: string; empty: boolean } {
+  if (reviewers.length === 0) return { text: '无', icon: 'circle-minus', tone: 'muted', empty: true }
   const has = (verdict: Verdict) => reviewers.some((entry) => entry.verdict === verdict)
   const verdict: Verdict | null = has('changes') ? 'changes' : has('waiting') ? 'waiting' : has('approved') ? 'approved' : has('commented') ? 'commented' : null
-  return verdict ? VERDICT[verdict] : { text: '无', tone: 'muted' }
+  return verdict ? { ...VERDICT[verdict], empty: false } : { text: '无', icon: 'circle-minus', tone: 'muted', empty: true }
 }
 
 export const CHECK: Record<CheckState, { text: string; icon: string; tone: string }> = {
-  success: { text: 'Passed', icon: 'circle-check', tone: 'good' },
-  failure: { text: 'Failed', icon: 'circle-x', tone: 'bad' },
-  pending: { text: 'Running', icon: 'clock', tone: 'warn' },
-  skipped: { text: 'Skipped', icon: 'circle-minus', tone: 'muted' }
+  success: { text: '通过', icon: 'circle-check', tone: 'good' },
+  failure: { text: '失败', icon: 'circle-x', tone: 'bad' },
+  pending: { text: '运行中', icon: 'clock', tone: 'warn' },
+  skipped: { text: '已跳过', icon: 'circle-minus', tone: 'muted' }
 }
 
-export function checkSummary(checks: Check[]): { text: string; icon: string; tone: string } {
+export function checkSummary(checks: Check[]): { text: string; icon: string; tone: string; empty: boolean } {
   const count = (state: CheckState) => checks.filter((check) => check.state === state).length
-  if (checks.length === 0) return { text: '无', icon: 'circle-minus', tone: 'muted' }
-  if (count('failure')) return { ...CHECK.failure, text: `${count('failure')} failed` }
-  if (count('pending')) return { ...CHECK.pending, text: `${count('pending')} running` }
-  return { ...CHECK.success, text: `${count('success')} passed` }
+  if (checks.length === 0) return { text: '无', icon: 'circle-minus', tone: 'muted', empty: true }
+  if (count('failure')) return { ...CHECK.failure, text: `${count('failure')} 失败`, empty: false }
+  if (count('pending')) return { ...CHECK.pending, text: `${count('pending')} 运行中`, empty: false }
+  if (count('success')) return { ...CHECK.success, text: `${count('success')} 通过`, empty: false }
+  return { ...CHECK.skipped, text: `${count('skipped')} 已跳过`, empty: false }
 }
 
-export function mergeSummary(task: Task, facts: PullFacts): { text: string; tone: string; ready: boolean } {
+export function mergeSummary(task: Pick<Task, 'merged' | 'state' | 'draft'>, facts: PullFacts): { text: string; tone: string; ready: boolean } {
   const tone = toneOf(task)
-  if (tone === 'merged' || tone === 'closed') return { text: TONE_TEXT[tone], tone, ready: false }
-  if (tone === 'draft') return { text: 'Draft', tone: 'muted', ready: false }
-  return facts.mergeable ? { text: 'Mergeable', tone: 'good', ready: true } : { text: 'Not mergeable', tone: 'warn', ready: false }
+  if (tone === 'merged') return { text: '已合并', tone: 'merged', ready: false }
+  if (tone === 'closed') return { text: '已关闭', tone: 'closed', ready: false }
+  if (tone === 'draft') return { text: '草稿', tone: 'muted', ready: false }
+  return facts.mergeable ? { text: '可合并', tone: 'good', ready: true } : { text: '不可合并', tone: 'warn', ready: false }
 }
 
-export const delta = (facts: PullFacts) => [el('span', 'good', `+${facts.additions}`), el('span', 'bad', `−${facts.deletions}`)]
+export const delta = (facts: PullFacts) => [el('span', 'good num', `+${facts.additions}`), el('span', 'bad num', `−${facts.deletions}`)]
 
 // ---- Markdown, as text nodes only
 function inline(content: Inline[]): Node[] {
@@ -170,22 +223,42 @@ function inline(content: Inline[]): Node[] {
       return link
     }
     if (part.kind === 'text') return document.createTextNode(part.text)
-    return el(part.kind === 'code' ? 'code' : 'strong', { textContent: part.text })
+    if (part.kind === 'code') return el('code', { textContent: part.text })
+    if (part.kind === 'bold') return el('strong', { textContent: part.text })
+    if (part.kind === 'italic') return el('em', { textContent: part.text })
+    return el('del', { textContent: part.text })
   })
 }
 
 export function markdown(source: string): HTMLElement {
   const blocks: Child[] = parse(source).map((block) => {
     if (block.kind === 'rule') return el('hr')
-    if (block.kind === 'code') return el('pre', {}, el('code', { textContent: block.text }))
+    if (block.kind === 'code') {
+      const copyBtn = btn(null, {
+        icon: 'copy',
+        className: 'ghost square small',
+        label: '复制代码',
+        onclick: () => void copy(block.text, '已复制代码')
+      })
+      return el(
+        'div',
+        'code-block',
+        el('div', 'code-head', el('span', 'muted', block.lang || 'text'), copyBtn),
+        el('pre', {}, el('code', { textContent: block.text }))
+      )
+    }
     if (block.kind === 'table')
       return el('div', 'table-wrap', el('table', {}, ...block.rows.map((row, index) => el('tr', {}, ...row.map((cell) => el(index === 0 ? 'th' : 'td', {}, ...inline(cell)))))))
     if (block.kind === 'item') {
-      const node = el('div', { className: 'li' }, el('span', { textContent: block.mark }), el('span', {}, ...inline(block.content)))
-      node.style.marginLeft = `${block.depth * 20}px`
+      const node = el('div', { className: 'li' }, el('span', { className: 'li-mark', textContent: block.mark }), el('span', {}, ...inline(block.content)))
+      node.style.marginLeft = `${block.depth * 18}px`
       return node
     }
-    return el(({ heading: 'h3', paragraph: 'p', quote: 'blockquote' } as const)[block.kind], {}, ...inline(block.content))
+    if (block.kind === 'heading') {
+      const tag = (['h1', 'h2', 'h3', 'h4'] as const)[Math.min(3, Math.max(0, block.level - 1))]
+      return el(tag, {}, ...inline(block.content))
+    }
+    return el(block.kind === 'quote' ? 'blockquote' : 'p', {}, ...inline(block.content))
   })
   return el('div', 'md', ...blocks)
 }

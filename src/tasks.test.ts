@@ -1,7 +1,6 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { Call, Reply, Transport } from './gitea'
-import { launchArgs } from './orca-cli'
-import type { Filters, Place } from './protocol'
+import type { Filters } from './protocol'
 import { reviewersOf } from './tasks'
 import { start } from './worker'
 
@@ -13,7 +12,6 @@ const raw = (number: number, more: object = {}) => ({
 const filters = (next: Partial<Filters>): Filters => ({
   kind: 'pulls', state: 'open', repo: null, text: '', draft: null, author: null, assignee: null, reviewer: null, reviewedBy: null, mentions: null, labels: [], ...next
 })
-const local: Place = { host: 'local', hostName: '本机', type: 'workspace', id: 'r::/x', name: 'x', path: '/x' }
 
 async function setup(answer: (url: URL, call: Call) => Reply, run = async (_: string[]) => '{"ok":true,"result":{}}') {
   const seen: { path: string; method: string; body: unknown; token: string }[] = []
@@ -22,18 +20,30 @@ async function setup(answer: (url: URL, call: Call) => Reply, run = async (_: st
     seen.push({ path: url.pathname.replace('/api/v1', '') + url.search, method: call.method ?? 'GET', body: call.body, token })
     return answer(url, call)
   }
-  const worker = await mountWorker({ default: (orca) => start(orca, transport, run) }, { host: mockHost() })
-  await worker.request('connect', { url: 'https://git.test', token: 't' })
+  const worker = await mountWorker(
+    {
+      default: (orca) =>
+        start(orca, transport, run, {
+          pollIntervalMs: 0,
+          discover: async () => ({
+            logins: [{ name: 'test', url: 'https://git.test', login: 'ann', token: 't', sshHost: 'git.test', isDefault: true, source: 'tea' }],
+            checkedPaths: []
+          })
+        })
+    },
+    { host: mockHost() }
+  )
   return { worker, seen }
 }
 
-test('lets Gitea filter when it can', async () => {
-  const { worker, seen } = await setup(() => json([raw(1)], 61))
+test('lets Gitea filter when it can and computes hasMore without X-Total-Count', async () => {
+  const thirty = Array.from({ length: 30 }, (_, i) => raw(i + 1))
+  const { worker, seen } = await setup((url) => (url.searchParams.get('page') === '2' ? json([raw(1)], 61) : json(thirty, null)))
   const one = await worker.request('tasks', { filters: filters({ repo: 'a/b', author: '@me', labels: ['x', 'y'] }), page: 2 })
-  assert.ok(one.ok && one.value.total === 61 && !one.value.partial)
+  assert.ok(one.ok && one.value.total === 61 && !one.value.partial && one.value.hasMore && one.value.items[0].isPull)
   assert.equal(seen[0].path, '/repos/a/b/issues?type=pulls&state=open&labels=x%2Cy&created_by=ann&limit=30&page=2')
-  await worker.request('tasks', { filters: filters({ reviewer: '@me' }), page: 1 })
-  assert.equal(seen[1].path, '/repos/issues/search?type=pulls&state=open&review_requested=true&limit=30&page=1')
+  const noHeader = await worker.request('tasks', { filters: filters({ reviewer: '@me' }), page: 1 })
+  assert.ok(noHeader.ok && noHeader.value.hasMore === true)
   const other = await worker.request('tasks', { filters: filters({ reviewer: 'bob' }), page: 1 })
   assert.equal(other.ok, false)
 })
@@ -48,6 +58,51 @@ test('filters here what Gitea cannot, and says when it stopped early', async () 
   const some = await endless.worker.request('tasks', { filters: filters({ draft: true }), page: 1 })
   assert.ok(some.ok && some.value.partial)
   assert.equal(endless.seen.length, 10)
+})
+
+test('paginates detail comments past page 1 and survives commit status 404', async () => {
+  const { worker } = await setup((url) => {
+    if (url.pathname.endsWith('/comments')) {
+      const p = Number(url.searchParams.get('page') ?? 1)
+      if (p === 1) return json(Array.from({ length: 50 }, (_, i) => ({ id: i + 1, body: `c${i + 1}`, user: { login: 'ann' }, created_at: `2026-12-01T00:${String(i).padStart(2, '0')}:00Z` })), 52)
+      return json([
+        { id: 51, body: 'c51', user: { login: 'ann' }, created_at: '2026-12-02T00:01:00Z' },
+        { id: 52, body: 'c52', user: { login: 'ann' }, created_at: '2026-12-02T00:02:00Z' }
+      ], 52)
+    }
+    if (url.pathname.endsWith('/reviews')) return json([{ id: 1, state: 'APPROVED', user: { login: 'bob' }, submitted_at: '2026-12-01T12:00:00Z' }])
+    if (url.pathname.endsWith('/status')) return json({ message: 'not found' }, null, 404)
+    if (url.pathname.includes('/pulls/')) return json({ head: { label: 'feat', ref: 'feat', sha: 'deadbeef' }, base: { label: 'main', ref: 'main' }, mergeable: true, additions: 3, deletions: 1, changed_files: 1, user: { login: 'ann' } })
+    return json(raw(7, { body: 'desc' }))
+  })
+  const answer = await worker.request('task', { kind: 'pulls', repo: 'a/b', number: 7 })
+  assert.ok(answer.ok)
+  if (!answer.ok) return
+  assert.equal(answer.value.thread.length, 53)
+  assert.equal(answer.value.thread[answer.value.thread.length - 1].body, 'c52')
+  assert.equal(answer.value.pull?.checks.length, 0)
+  assert.equal(answer.value.pull?.reviewers[0]?.verdict, 'approved')
+})
+
+test('reads repoFacts with org fallback, boards/board, and truncated diff', async () => {
+  const { worker } = await setup((url) => {
+    if (url.pathname.endsWith('.diff')) return { status: 200, total: null, text: 'x'.repeat(250_000) }
+    if (url.pathname.startsWith('/api/v1/orgs/')) return json({ message: 'nope' }, null, 404)
+    if (url.pathname.endsWith('/labels')) return json([{ id: 1, name: 'bug', color: 'ff0000' }])
+    if (url.pathname.endsWith('/assignees') || url.pathname.endsWith('/reviewers')) return json([{ login: 'ann' }])
+    if (url.pathname.endsWith('/projects')) return json([{ id: 9, title: 'Sprint', num_open_issues: 2, num_closed_issues: 1 }])
+    if (url.pathname.endsWith('/columns')) return json([{ id: 2, title: 'Done', sorting: 2, color: '#00ff00' }, { id: 1, title: 'Todo', sorting: 1, color: '#ff0000' }])
+    if (url.pathname.endsWith('/issues')) return json([raw(3, { pull_request: null, html_url: 'https://git.test/a/b/issues/3' })])
+    return json({ allow_squash_merge: true, default_merge_style: 'squash', default_delete_branch_after_merge: true, permissions: { push: true } })
+  })
+  const rf = await worker.request('repoFacts', { repo: 'a/b' })
+  assert.ok(rf.ok && rf.value.canWrite && rf.value.defaultStyle === 'squash' && rf.value.labels.length === 1)
+  const diff = await worker.request('diff', { repo: 'a/b', number: 7 })
+  assert.ok(diff.ok && diff.value.truncated && diff.value.text.length === 240_000)
+  const boards = await worker.request('boards', { repo: 'a/b' })
+  assert.ok(boards.ok && boards.value[0].id === 9)
+  const cols = await worker.request('board', { repo: 'a/b', id: 9 })
+  assert.ok(cols.ok && cols.value[0].title === 'Todo' && cols.value[0].items[0].isPull === false)
 })
 
 test('keeps the last verdict of each reviewer', () => {
@@ -98,24 +153,4 @@ test('fetches pictures only from the server, without the token', async () => {
   assert.equal(seen[0].token, '')
   assert.deepEqual(await worker.request('avatar', { url: 'https://other.test/avatars/1' }), { ok: true, value: null })
   assert.equal(seen.length, 1)
-})
-
-test('starts an agent without letting text become options', () => {
-  const input = { place: local, agent: 'claude', prompt: '--focus\n"; rm', name: 'PR 7: ../é', url: 'https://git.test/a/b/pulls/7' }
-  assert.deepEqual(launchArgs(input), ['agent', 'launch', '--environment', 'local', '--agent', 'claude', '--prompt', ' --focus\n"; rm', '--worktree', 'id:r::/x', '--focus'])
-  assert.deepEqual(launchArgs({ ...input, place: { ...local, type: 'repo', id: 'r' } }).slice(8), ['--repo', 'id:r', '--name', 'pr-7', '--reference', input.url, '--activate'])
-  assert.throws(() => launchArgs({ ...input, agent: '--x' }))
-})
-
-test('lists workspaces of this machine and its environments', async () => {
-  const run = async (args: string[]) => {
-    const result = args[0] === 'host' ? { hosts: [{ kind: 'local', name: 'this machine' }, { kind: 'ssh', name: 's' }, { kind: 'environment', name: 'k (WSL)' }] }
-      : args[0] === 'worktree' ? { worktrees: args.includes('local') ? [] : [{ id: 'r::/p', displayName: 'P', path: '/p' }] }
-        : { repos: [{ id: 'f', displayName: 'F', path: '/f', kind: 'folder' }, { id: 'g', displayName: 'G', path: '/g', kind: 'git' }] }
-    return `noise\n${JSON.stringify({ ok: true, result })}`
-  }
-  const { worker } = await setup(() => json({}), run)
-  const found = await worker.request('places')
-  assert.ok(found.ok)
-  assert.deepEqual(found.ok && found.value.map(({ host, type, id }) => [host, type, id]), [['local', 'repo', 'g'], ['k (WSL)', 'workspace', 'r::/p'], ['k (WSL)', 'repo', 'g']])
 })

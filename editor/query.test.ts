@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { parseDiff } from './diff'
+import { decodeGitPath, parseDiff, toSplitRows } from './diff'
 import { parse } from './markdown'
+import { checkSummary } from './parts'
 import { blank, formatQuery, pageNumbers, parseQuery } from './query'
 
 test('reads a query and writes the same one back', () => {
@@ -20,21 +21,25 @@ test('offers the first, last and nearby pages', () => {
   assert.deepEqual(pageNumbers(1, 1), [1])
 })
 
-test('reads a diff, and does not take removed dashes for a header', () => {
+test('decodes UTF-8 octal git paths and pairs split diff rows', () => {
+  assert.equal(decodeGitPath('"b/\\344\\270\\255\\346\\226\\207.md"\t'), '中文.md')
   const files = parseDiff(
-    ['diff --git a/x y.sql b/x y.sql', '--- a/x y.sql\t', '+++ b/x y.sql\t', '@@ -3,2 +3,2 @@ fn', ' keep', '--- old', '+++ new', '\\ No newline at end of file',
-      'diff --git a/o.ts b/n.ts', 'rename from o.ts', 'rename to n.ts', 'diff --git a/p.png b/p.png', 'new file mode 100644', 'Binary files /dev/null and b/p.png differ', ''].join('\n')
+    [
+      'diff --git a/x y.sql b/x y.sql', '--- a/x y.sql\t', '+++ b/x y.sql\t', '@@ -3,2 +3,2 @@ fn',
+      ' keep', '--- old', '+++ new', '\\ No newline at end of file',
+      'diff --git a/o.ts b/n.ts', 'rename from o.ts', 'rename to n.ts',
+      'diff --git a/p.png b/p.png', 'new file mode 100644', 'Binary files /dev/null and b/p.png differ', ''
+    ].join('\n')
   )
   assert.deepEqual(files.map(({ path, from, status, binary, additions, deletions }) => ({ path, from, status, binary, additions, deletions })), [
     { path: 'x y.sql', from: null, status: 'modified', binary: false, additions: 1, deletions: 1 },
     { path: 'n.ts', from: 'o.ts', status: 'renamed', binary: false, additions: 0, deletions: 0 },
     { path: 'p.png', from: null, status: 'added', binary: true, additions: 0, deletions: 0 }
   ])
-  assert.deepEqual(files[0].lines.slice(1), [
-    { kind: 'same', old: 3, new: 3, text: 'keep' },
-    { kind: 'del', old: 4, new: null, text: '-- old' },
-    { kind: 'add', old: null, new: 4, text: '++ new' }
-  ])
+  const split = toSplitRows(files[0].lines)
+  assert.equal(split[0].kind, 'hunk')
+  assert.equal(split[1].kind, 'pair')
+  assert.ok(split[2].kind === 'pair' && split[2].left?.text === '-- old' && split[2].right?.text === '++ new')
 })
 
 test('reads a table', () => {
@@ -42,4 +47,14 @@ test('reads a table', () => {
   assert.ok(table.kind === 'table' && table.rows.length === 2)
   assert.deepEqual(table.kind === 'table' && table.rows[1][1], [{ kind: 'text', text: 'y | z' }])
   assert.equal(after.kind, 'paragraph')
+})
+
+test('summarizes all-skipped checks as muted instead of 0 passed', () => {
+  const summary = checkSummary([
+    { name: 'lint', state: 'skipped', description: '', url: '' },
+    { name: 'e2e', state: 'skipped', description: '', url: '' }
+  ])
+  assert.equal(summary.tone, 'muted')
+  assert.equal(summary.text, '2 已跳过')
+  assert.equal(summary.empty, false)
 })

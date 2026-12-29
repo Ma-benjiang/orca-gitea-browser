@@ -1,14 +1,19 @@
-// Small building blocks: elements, icons, buttons, and things that float above the page.
+// Small building blocks: elements, icons, buttons, popovers, pickers, dialogs, and toasts.
 import { ICONS } from './icons'
 
 export type Child = Node | string | null | undefined | false
 
+export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+export const modKey = (key: string): string => (IS_MAC ? `⌘${key}` : `Ctrl+${key}`)
+export const modEnter = (): string => (IS_MAC ? '⌘↵' : 'Ctrl+Enter')
 
 type Props<K extends keyof HTMLElementTagNameMap> = Partial<HTMLElementTagNameMap[K]>
 
+export const nodes = (...children: Child[]): (Node | string)[] => children.filter((child): child is Node | string => Boolean(child))
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props<K> | string = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const node = Object.assign(document.createElement(tag), typeof props === 'string' ? { className: props } : props)
-  node.append(...children.filter((child): child is Node | string => Boolean(child)))
+  node.append(...nodes(...children))
   return node
 }
 
@@ -43,7 +48,7 @@ export function btn(text: string | null, { icon: before, after, className = '', 
 let closeOpen: (() => void) | null = null
 export const closePopover = () => closeOpen?.()
 
-/** One at a time. Closes on Escape, a click outside, or a second click on its anchor. */
+/** One at a time. Closes on Escape, a click outside, resize, outer scroll, or a second click on its anchor. */
 export function popover(anchor: HTMLElement, content: HTMLElement, { className = '', end = false } = {}): () => void {
   const again = anchor.dataset.open === 'true'
   closeOpen?.()
@@ -59,6 +64,9 @@ export function popover(anchor: HTMLElement, content: HTMLElement, { className =
   const outside = (event: Event) => {
     if (!box.contains(event.target as Node) && !anchor.contains(event.target as Node)) close()
   }
+  const scrolled = (event: Event) => {
+    if (!box.contains(event.target as Node)) close()
+  }
   const key = (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return
     event.stopPropagation()
@@ -69,6 +77,8 @@ export function popover(anchor: HTMLElement, content: HTMLElement, { className =
     box.remove()
     delete anchor.dataset.open
     watcher.disconnect()
+    window.removeEventListener('resize', place)
+    document.removeEventListener('scroll', scrolled, true)
     document.removeEventListener('pointerdown', outside, true)
     document.removeEventListener('keydown', key, true)
     if (closeOpen === close) closeOpen = null
@@ -80,6 +90,8 @@ export function popover(anchor: HTMLElement, content: HTMLElement, { className =
   anchor.dataset.open = 'true'
   watcher.observe(box)
   place()
+  window.addEventListener('resize', place)
+  document.addEventListener('scroll', scrolled, true)
   document.addEventListener('pointerdown', outside, true)
   document.addEventListener('keydown', key, true)
   closeOpen = close
@@ -119,18 +131,37 @@ function step(event: KeyboardEvent, list: HTMLElement): void {
   entries[(now + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length]?.focus()
 }
 
-export type Choice = { value: string; text: string; hint?: string; mark?: () => Node | null }
+export type Choice = {
+  value: string
+  text: string
+  hint?: string
+  badge?: string
+  badgeTone?: 'good' | 'accent' | 'muted'
+  mark?: () => Node | null
+}
 type PickerOptions = { choices: Choice[]; selected: string[]; many?: boolean; placeholder: string; end?: boolean; onpick: (selected: string[]) => void }
-/** A searchable list. With `many`, the choice is handed over when it closes, and only if it changed. */
+/**
+ * A searchable list. With `many`, Escape or outside clicks cancel without saving;
+ * only clicking "应用" or pressing Cmd/Ctrl+Enter commits changed selections.
+ */
 export function picker(anchor: HTMLElement, { choices, selected, many = false, placeholder, end, onpick }: PickerOptions): void {
+  const initial = new Set(selected)
   const chosen = new Set(selected)
   const input = el('input', { className: 'pick-search', placeholder, ariaLabel: placeholder })
   const list = el('div', { className: 'pick-list', role: 'listbox' })
+  const countLabel = el('span', 'muted', `已选 ${chosen.size} 项`)
+
+  const commit = () => {
+    closePopover()
+    const changed = chosen.size !== initial.size || [...initial].some((value) => !chosen.has(value))
+    if (changed) onpick([...chosen])
+  }
+
   const draw = () => {
     const words = input.value.trim().toLowerCase()
     const shown = choices.filter(({ text, hint }) => `${text} ${hint ?? ''}`.toLowerCase().includes(words)).slice(0, 200)
     list.replaceChildren(
-      ...shown.map(({ value, text, hint, mark }) => {
+      ...shown.map(({ value, text, hint, badge, badgeTone = 'good', mark }) => {
         const entry = btn(null, {
           className: 'item',
           onclick: () => {
@@ -140,31 +171,57 @@ export function picker(anchor: HTMLElement, { choices, selected, many = false, p
             }
             if (!chosen.delete(value)) chosen.add(value)
             entry.ariaSelected = String(chosen.has(value))
+            countLabel.textContent = `已选 ${chosen.size} 项`
           }
         })
         entry.role = 'option'
         entry.ariaSelected = String(chosen.has(value))
-        entry.append(icon('check', 14, 'tick'), ...[mark?.()].filter((node): node is Node => Boolean(node)), el('span', 'grow truncate', text), ...(hint ? [el('span', 'muted truncate', hint)] : []))
+        entry.append(
+          icon('check', 14, 'tick'),
+          ...[mark?.()].filter((node): node is Node => Boolean(node)),
+          el('span', 'grow truncate', text),
+          ...(badge ? [el('span', `pick-badge tone-${badgeTone}`, badge)] : []),
+          ...(hint ? [el('span', 'muted truncate', hint)] : [])
+        )
         return entry
       }),
       ...(shown.length === 0 ? [el('p', 'pick-none', '没有匹配的项目')] : [])
     )
   }
+
   input.addEventListener('input', draw)
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing) list.querySelector<HTMLElement>('button')?.click()
+    if (event.key === 'Enter' && !event.isComposing) {
+      if (many && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        commit()
+      } else {
+        list.querySelector<HTMLElement>('button')?.click()
+      }
+    }
   })
   draw()
   const box = el('div', 'pick', el('div', 'pick-head', icon('search'), input), list)
+  if (many) {
+    box.append(
+      el(
+        'div',
+        'pick-foot',
+        countLabel,
+        el('span', 'grow'),
+        btn('取消', { className: 'ghost small', onclick: () => closePopover() }),
+        btn('应用', { className: 'primary small', onclick: commit })
+      )
+    )
+    box.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+        event.preventDefault()
+        commit()
+      }
+    })
+  }
   box.addEventListener('keydown', (event) => step(event, list))
   popover(anchor, box, { end })
-  if (!many || !box.isConnected) return
-  const gone = new MutationObserver(() => {
-    if (box.isConnected) return
-    gone.disconnect()
-    if (chosen.size !== selected.length || selected.some((value) => !chosen.has(value))) onpick([...chosen])
-  })
-  gone.observe(document.body, { childList: true })
 }
 
 // ---- Dialogs
@@ -199,9 +256,12 @@ export function dialog({ title, note, body, submit, danger, onsubmit }: DialogOp
     el('header', {}, el('h2', {}, title), btn(null, { icon: 'x', className: 'ghost square', label: '关闭', onclick: close })),
     note ? el('p', 'muted', note) : null,
     el('div', 'dialog-body', ...body), failure,
-    el('footer', {}, el('span', 'muted hint', 'Ctrl+Enter 提交'), btn('取消', { className: 'outline', onclick: close }), ok)
+    el('footer', {}, el('span', 'muted hint', `${modEnter()} 提交`), btn('取消', { className: 'outline', onclick: close }), ok)
   )
   const back = el('div', 'backdrop', box)
+  back.addEventListener('click', (event) => {
+    if (event.target === back) close()
+  })
   const key = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && !event.isComposing) close()
     else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void send()

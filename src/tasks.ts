@@ -70,6 +70,7 @@ const toTask = (raw: RawTask, repo: string | null): Task => ({
   state: raw.state,
   draft: raw.pull_request?.draft === true,
   merged: raw.pull_request?.merged === true,
+  isPull: Boolean(raw.pull_request) || /\/pulls\/\d+$/.test(raw.html_url),
   author: toUser(raw.user),
   labels: toLabels(raw.labels),
   assignees: (raw.assignees ?? []).map(toUser),
@@ -109,6 +110,19 @@ const oneLogin = (value: string): string => {
   return value
 }
 
+async function mapBounded<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await fn(items[index])
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 export function createTasks(transport: Transport) {
   const read = <T>(server: Server, path: string, params: Params = {}) => readJson<T>(transport, server, path, params)
   const write = async (server: Server, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body: unknown) => call(transport, server, path, {}, { method, body })
@@ -127,7 +141,12 @@ export function createTasks(transport: Transport) {
   async function pullFacts(server: Server, { repo, number }: Target): Promise<{ facts: PullFacts; reviews: RawReview[] }> {
     const path = itemPath(repo, 'pulls', number)
     const [{ data: pull }, reviews] = await Promise.all([read<RawPull & { user?: RawUser }>(server, path), every<RawReview>(server, `${path}/reviews`)])
-    const { data: status } = await read<{ statuses?: RawStatus[] | null }>(server, `${repoPath(repo)}/commits/${encodeURIComponent(pull.head.sha)}/status`, { limit: BATCH })
+    const status = pull.head.sha
+      ? await read<{ statuses?: RawStatus[] | null }>(server, `${repoPath(repo)}/commits/${encodeURIComponent(pull.head.sha)}/status`, { limit: BATCH }).catch(() => ({
+          data: { statuses: [] as RawStatus[] },
+          total: null
+        }))
+      : { data: { statuses: [] as RawStatus[] }, total: null }
     return {
       reviews,
       facts: {
@@ -139,7 +158,7 @@ export function createTasks(transport: Transport) {
         files: pull.changed_files ?? 0,
         mergeable: pull.mergeable,
         reviewers: reviewersOf(reviews, pull.requested_reviewers ?? [], pull.user?.login ?? ''),
-        checks: (status.statuses ?? []).map(toCheck)
+        checks: (status.data.statuses ?? []).map(toCheck)
       }
     }
   }
@@ -177,7 +196,14 @@ export function createTasks(transport: Transport) {
       if (tests.length === 0) {
         const { data, total } = await read<RawTask[] | null>(server, path, { ...params, limit: PAGE_SIZE, page })
         const items = (data ?? []).map((raw) => toTask(raw, repo))
-        return { items, total: total ?? (page - 1) * PAGE_SIZE + items.length, pageSize: PAGE_SIZE, partial: false }
+        const hasMore = total !== null ? page * PAGE_SIZE < total : items.length === PAGE_SIZE
+        return {
+          items,
+          total: total ?? (page - 1) * PAGE_SIZE + items.length,
+          pageSize: PAGE_SIZE,
+          partial: false,
+          hasMore
+        }
       }
       const kept: Task[] = []
       let partial = true
@@ -187,12 +213,29 @@ export function createTasks(transport: Transport) {
         const rows = data ?? []
         seen += rows.length
         kept.push(...rows.map((raw) => toTask(raw, repo)).filter((task) => tests.every((test) => test(task))))
-        if (rows.length === 0 || (total !== null && seen >= total)) {
+        if (rows.length === 0 || (total !== null && seen >= total) || (total === null && rows.length < BATCH)) {
           partial = false
           break
         }
       }
-      return { items: kept.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: kept.length, pageSize: PAGE_SIZE, partial }
+      return {
+        items: kept.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+        total: kept.length,
+        pageSize: PAGE_SIZE,
+        partial,
+        hasMore: page * PAGE_SIZE < kept.length
+      }
+    },
+
+    async pendingReviewCount(server: Server): Promise<number> {
+      const { data, total } = await read<RawTask[] | null>(server, '/repos/issues/search', {
+        type: 'pulls',
+        state: 'open',
+        review_requested: 'true',
+        limit: 1,
+        page: 1
+      })
+      return total ?? (data?.length ?? 0)
     },
 
     pullFacts: async (server: Server, target: Target): Promise<PullFacts> => (await pullFacts(server, target)).facts,
@@ -200,11 +243,16 @@ export function createTasks(transport: Transport) {
     async detail(server: Server, kind: Kind, target: Target): Promise<TaskDetail> {
       const { repo, number } = target
       const base = itemPath(repo, 'issues', number)
-      const [issue, comments, pull] = await Promise.all([read<RawTask>(server, base), read<RawNote[] | null>(server, `${base}/comments`), kind === 'pulls' ? pullFacts(server, target) : null])
-      const remarks: Remark[] = (comments.data ?? []).map((raw) => ({ key: `c${raw.id}`, author: toUser(raw.user), at: Date.parse(raw.created_at), body: raw.body ?? '', verdict: null, place: null }))
+      const [issue, comments, pull] = await Promise.all([
+        read<RawTask>(server, base),
+        every<RawNote>(server, `${base}/comments`, 300),
+        kind === 'pulls' ? pullFacts(server, target) : null
+      ])
+      const remarks: Remark[] = comments.map((raw) => ({ key: `c${raw.id}`, author: toUser(raw.user), at: Date.parse(raw.created_at), body: raw.body ?? '', verdict: null, place: null }))
       const reviews = (pull?.reviews ?? []).filter((review) => review.state !== 'REQUEST_REVIEW' && review.state !== 'PENDING')
-      const notes = await Promise.all(
-        reviews.filter((review) => review.comments_count).slice(-20).map((review) => read<RawNote[] | null>(server, `${itemPath(repo, 'pulls', number)}/reviews/${review.id}/comments`))
+      const commentedReviews = reviews.filter((review) => review.comments_count).slice(-20)
+      const notes = await mapBounded(commentedReviews, 4, (review) =>
+        read<RawNote[] | null>(server, `${itemPath(repo, 'pulls', number)}/reviews/${review.id}/comments`).catch(() => ({ data: [] as RawNote[], total: null }))
       )
       for (const review of reviews) {
         const verdict = VERDICTS[review.state] ?? null
@@ -223,7 +271,15 @@ export function createTasks(transport: Transport) {
         if ((budget -= body.length) < 0) break
         thread.unshift({ ...remark, body })
       }
-      return { task: toTask(issue.data, repo), createdAt: Date.parse(issue.data.created_at ?? issue.data.updated_at), body: clip(issue.data.body, MAX_BODY), milestone: issue.data.milestone?.title ?? null, pull: pull?.facts ?? null, thread, hidden: remarks.length - thread.length }
+      return {
+        task: toTask(issue.data, repo),
+        createdAt: Date.parse(issue.data.created_at ?? issue.data.updated_at),
+        body: clip(issue.data.body, MAX_BODY),
+        milestone: issue.data.milestone?.title ?? null,
+        pull: pull?.facts ?? null,
+        thread,
+        hidden: remarks.length - thread.length
+      }
     },
 
     async diff(server: Server, { repo, number }: Target): Promise<Diff> {
@@ -294,7 +350,7 @@ export function createTasks(transport: Transport) {
       return { repo, number: (JSON.parse(text) as { number: number }).number }
     },
     async comment(server: Server, { repo, number }: Target, body: string): Promise<void> {
-      if (!body.trim()) throw new Error('请输入 Comment。')
+      if (!body.trim()) throw new Error('请输入评论内容。')
       await write(server, 'POST', `${itemPath(repo, 'issues', number)}/comments`, { body })
     },
     async setState(server: Server, kind: Kind, { repo, number }: Target, state: 'open' | 'closed'): Promise<void> {

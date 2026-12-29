@@ -17,6 +17,12 @@ declare module 'node:https' {
 declare module 'node:tls' {
   export function getCACertificates(type: 'default' | 'system'): string[]
 }
+declare module 'node:fs/promises' {
+  export function readFile(path: string, encoding: 'utf8'): Promise<string>
+}
+declare module 'node:os' {
+  export function homedir(): string
+}
 declare module 'node:child_process' {
   export function execFile(
     file: string,

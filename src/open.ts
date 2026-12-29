@@ -51,7 +51,13 @@ export async function open(orca: OrcaWorkerApi, run: Run, files: Disk = disk): P
 
 /** Answers in time even when the command line is slow; the page then opens a moment later. */
 export function openSoon(orca: OrcaWorkerApi, run: Run): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   const opening = open(orca, run)
   opening.catch((cause: unknown) => orca.log(`open: ${cause instanceof Error ? cause.message : 'failed'}`))
-  return Promise.race([opening, new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), PATIENCE_MS))])
+  const patience = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), PATIENCE_MS)
+  })
+  return Promise.race([opening, patience]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
 }
