@@ -2,9 +2,9 @@
 // The same palettes are in `themes/`, for the whole of Orca.
 export type Skin = 'orca' | 'gitea' | 'gitea-light' | 'gitea-dark'
 export const SKINS: [Skin, string, string][] = [
-  ['orca', '跟隨 Orca', 'monitor'],
-  ['gitea', 'Gitea（自動深淺）', 'tea'],
-  ['gitea-light', 'Gitea 淺色', 'sun'],
+  ['orca', '跟随 Orca', 'monitor'],
+  ['gitea', 'Gitea（自动深浅）', 'tea'],
+  ['gitea-light', 'Gitea 浅色', 'sun'],
   ['gitea-dark', 'Gitea 深色', 'moon']
 ]
 

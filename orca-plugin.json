@@ -3,7 +3,7 @@
   "id": "gitea-browser",
   "name": "Gitea Browser",
   "version": "0.9.1",
-  "description": "Unofficial Gitea client in the layout of Orca's Tasks page: pull requests, issues, reviews, diffs and boards of a self-hosted Gitea, in the sidebar or a tab. Can write to Gitea and start agents. 繁體中文介面。",
+  "description": "Unofficial Gitea client in the layout of Orca's Tasks page: pull requests, issues, reviews, diffs and boards of a self-hosted Gitea, in the sidebar or a tab. Can write to Gitea and start agents. 简体中文界面。",
   "engines": {
     "orca": ">=1.4.300"
   },
@@ -24,11 +24,11 @@
     "customEditors": [
       {
         "id": "board",
-        "title": "Gitea 任務",
+        "title": "Gitea 任务",
         "entry": "editor/main.ts",
         "frame": "isolated",
         "filenames": [
-          "Gitea 任務"
+          "Gitea 任务"
         ],
         "icon": "assets/gitea.png"
       }
@@ -36,7 +36,7 @@
     "commands": [
       {
         "id": "open",
-        "title": "開啟 Gitea 任務",
+        "title": "打开 Gitea 任务",
         "replaces": "view.tasks"
       }
     ],
@@ -50,7 +50,7 @@
       {
         "id": "gitea-right",
         "text": "Gitea",
-        "tooltip": "開啟 Gitea 任務",
+        "tooltip": "打开 Gitea 任务",
         "command": "open",
         "alignment": "right",
         "icon": "branch"
@@ -58,7 +58,7 @@
       {
         "id": "gitea-left",
         "text": "Gitea",
-        "tooltip": "開啟 Gitea 任務",
+        "tooltip": "打开 Gitea 任务",
         "command": "open",
         "alignment": "left",
         "icon": "branch"
@@ -79,8 +79,8 @@
     "settings": [
       {
         "key": "button",
-        "title": "狀態列按鈕位置",
-        "description": "「Gitea」按鈕放在視窗底部狀態列的哪一側。隱藏後仍可用 Ctrl+Alt+G 或命令面板開啟。",
+        "title": "状态栏按钮位置",
+        "description": "“Gitea”按钮放在窗口底部状态栏的哪一侧。隐藏后仍可用 Ctrl+Alt+G 或命令面板打开。",
         "type": "string",
         "default": "right",
         "enum": [
@@ -91,13 +91,13 @@
         "enumLabels": [
           "右下角",
           "左下角",
-          "隱藏"
+          "隐藏"
         ]
       },
       {
         "key": "place",
-        "title": "開啟方式",
-        "description": "狀態列按鈕、快捷鍵和「開啟任務」要打開哪裡。側邊欄不需要檔案，所以沒有路徑列。",
+        "title": "打开方式",
+        "description": "状态栏按钮、快捷键和“打开任务”要打开的位置。侧边栏不需要文件，所以没有路径栏。",
         "type": "string",
         "default": "sidebar",
         "enum": [
@@ -105,8 +105,8 @@
           "tab"
         ],
         "enumLabels": [
-          "右側邊欄",
-          "主面板分頁"
+          "右侧边栏",
+          "主面板标签页"
         ]
       }
     ]

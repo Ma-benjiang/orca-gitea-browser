@@ -26,10 +26,10 @@ export function normalizeUrl(input: string): string {
   try {
     url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`)
   } catch {
-    throw new Error('網址格式不正確，例如 https://git.example.com')
+    throw new Error('网址格式不正确，例如 https://git.example.com')
   }
-  if (url.protocol !== 'https:') throw new Error('網址必須使用 https://，否則 token 會以明文傳送。')
-  if (url.username || url.password) throw new Error('網址不可包含帳號或密碼。')
+  if (url.protocol !== 'https:') throw new Error('网址必须使用 https://，否则 token 会以明文传输。')
+  if (url.username || url.password) throw new Error('网址不可包含账号或密码。')
   return url.origin + url.pathname.replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 }
 
@@ -56,7 +56,7 @@ export const httpsTransport: Transport = (url, token, { method = 'GET', body, bi
       response.on('error', reject)
       response.on('data', (chunk) => {
         text += chunk
-        if (text.length > MAX_BYTES) request.destroy(new Error('回應過大'))
+        if (text.length > MAX_BYTES) request.destroy(new Error('响应过大'))
       })
       response.on('end', () => {
         const count = Number(response.headers['x-total-count'] ?? NaN)
@@ -79,22 +79,22 @@ function reason(text: string): string {
 
 export function statusMessage({ status, text }: Reply, writing = false): string {
   const said = reason(text)
-  if (writing && status === 403) return `Gitea 拒絕寫入。請確認帳號有權限，而且 token 有 repository 和 issue 的寫入權限。${said && `（${said}）`}`
-  if (status === 405) return `Gitea 目前不允許這個操作。${said && `（${said}）`}`
-  if (status === 409) return `資料已經改變，請重新整理後再試。${said && `（${said}）`}`
-  if (status === 422) return `Gitea 不接受這個內容。${said && `（${said}）`}`
-  if (status === 401) return 'Gitea 拒絕了 token，可能已過期或被刪除。請重新連線。'
-  if (status === 403) return `token 權限不足。${said && `（${said}）`}`
-  if (status === 404) return '找不到資料，或帳號沒有權限查看。'
-  if (status >= 300 && status < 400) return 'Gitea 要求轉址。請改用最終網址連線。'
-  return `Gitea 回應 HTTP ${status}${said && `：${said}`}`
+  if (writing && status === 403) return `Gitea 拒绝写入。请确认账号有权限，而且 token 有 repository 和 issue 的写入权限。${said && `（${said}）`}`
+  if (status === 405) return `Gitea 当前不允许这个操作。${said && `（${said}）`}`
+  if (status === 409) return `数据已经变化，请刷新后再试。${said && `（${said}）`}`
+  if (status === 422) return `Gitea 不接受这个内容。${said && `（${said}）`}`
+  if (status === 401) return 'Gitea 拒绝了 token，可能已过期或被删除。请重新连接。'
+  if (status === 403) return `token 权限不足。${said && `（${said}）`}`
+  if (status === 404) return '找不到数据，或账号没有权限查看。'
+  if (status >= 300 && status < 400) return 'Gitea 要求重定向。请改用最终网址连接。'
+  return `Gitea 返回 HTTP ${status}${said && `：${said}`}`
 }
 
 function networkMessage(error: unknown, host: string): string {
   const { code = '', name = '', message = '' } = error as { code?: string; name?: string; message?: string }
-  if (name === 'AbortError' || name === 'TimeoutError') return `${host} 逾時沒有回應。`
-  if (/CERT|UNABLE_TO|ERR_TLS/.test(code)) return `不信任 ${host} 的憑證（${code}）。請將 CA 匯入作業系統。`
-  return `無法連線到 ${host}（${code || message}）。`
+  if (name === 'AbortError' || name === 'TimeoutError') return `${host} 超时没有响应。`
+  if (/CERT|UNABLE_TO|ERR_TLS/.test(code)) return `不信任 ${host} 的证书（${code}）。请将 CA 导入操作系统。`
+  return `无法连接到 ${host}（${code || message}）。`
 }
 
 export type Params = Record<string, string | number | undefined>
@@ -118,7 +118,7 @@ export async function readJson<T>(transport: Transport, server: Server, path: st
   try {
     return { data: JSON.parse(text) as T, total }
   } catch {
-    throw new Error(`${new URL(server.url).host} 的回應不是 JSON，請確認網址是 Gitea。`)
+    throw new Error(`${new URL(server.url).host} 的响应不是 JSON，请确认网址是 Gitea。`)
   }
 }
 
@@ -128,7 +128,7 @@ export function createClient(transport: Transport) {
   return {
     async login(server: Server): Promise<string> {
       const { data } = await read<{ login?: unknown }>(server, '/user')
-      if (typeof data?.login !== 'string') throw new Error('這個網址不像 Gitea 伺服器。')
+      if (typeof data?.login !== 'string') throw new Error('这个网址不像 Gitea 服务器。')
       return data.login
     },
 
@@ -210,16 +210,16 @@ type RawPull = { head: { label: string }; base: { label: string }; mergeable: bo
 
 export function repoPath(fullName: string): string {
   const parts = fullName.split('/')
-  if (parts.length !== 2 || parts.some((part) => !/^[\w.-]+$/.test(part) || /^\.+$/.test(part))) throw new Error('repo 名稱不正確。')
+  if (parts.length !== 2 || parts.some((part) => !/^[\w.-]+$/.test(part) || /^\.+$/.test(part))) throw new Error('repo 名称不正确。')
   return `/repos/${parts.join('/')}`
 }
 
 export function itemPath(repo: string, kind: Kind, number: number): string {
-  if (!Number.isSafeInteger(number) || number < 1) throw new Error('編號不正確。')
+  if (!Number.isSafeInteger(number) || number < 1) throw new Error('编号不正确。')
   return `${repoPath(repo)}/${kind}/${number}`
 }
 
-const clip = (text?: string | null): string => (text && text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n…（內容過長，請在 Gitea 查看全文）` : (text ?? ''))
+const clip = (text?: string | null): string => (text && text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n…（内容过长，请在 Gitea 查看全文）` : (text ?? ''))
 
 const toItem = (raw: RawIssue, repo: string | null): Item => ({
   repo: raw.repository?.full_name ?? repo ?? '',

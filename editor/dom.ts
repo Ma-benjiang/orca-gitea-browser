@@ -147,7 +147,7 @@ export function picker(anchor: HTMLElement, { choices, selected, many = false, p
         entry.append(icon('check', 14, 'tick'), ...[mark?.()].filter((node): node is Node => Boolean(node)), el('span', 'grow truncate', text), ...(hint ? [el('span', 'muted truncate', hint)] : []))
         return entry
       }),
-      ...(shown.length === 0 ? [el('p', 'pick-none', '沒有符合的項目')] : [])
+      ...(shown.length === 0 ? [el('p', 'pick-none', '没有匹配的项目')] : [])
     )
   }
   input.addEventListener('input', draw)
@@ -186,7 +186,7 @@ export function dialog({ title, note, body, submit, danger, onsubmit }: DialogOp
     busy = true
     ok.disabled = true
     failure.hidden = true
-    const problem = await onsubmit().catch((cause: unknown) => (cause instanceof Error ? cause.message : '發生未知錯誤。'))
+    const problem = await onsubmit().catch((cause: unknown) => (cause instanceof Error ? cause.message : '发生未知错误。'))
     busy = false
     ok.disabled = false
     if (problem === null) return close()
@@ -196,10 +196,10 @@ export function dialog({ title, note, body, submit, danger, onsubmit }: DialogOp
   const ok = btn(submit, { className: danger ? 'primary danger' : 'primary', onclick: () => void send() })
   const box = el(
     'div', { className: 'dialog', role: 'dialog', ariaModal: 'true', ariaLabel: title },
-    el('header', {}, el('h2', {}, title), btn(null, { icon: 'x', className: 'ghost square', label: '關閉', onclick: close })),
+    el('header', {}, el('h2', {}, title), btn(null, { icon: 'x', className: 'ghost square', label: '关闭', onclick: close })),
     note ? el('p', 'muted', note) : null,
     el('div', 'dialog-body', ...body), failure,
-    el('footer', {}, el('span', 'muted hint', 'Ctrl+Enter 送出'), btn('取消', { className: 'outline', onclick: close }), ok)
+    el('footer', {}, el('span', 'muted hint', 'Ctrl+Enter 提交'), btn('取消', { className: 'outline', onclick: close }), ok)
   )
   const back = el('div', 'backdrop', box)
   const key = (event: KeyboardEvent) => {
@@ -223,7 +223,7 @@ export const field = (label: string, control: HTMLElement) => el('label', 'field
 export function toast(text: string, failed = false): void {
   document.querySelector('.toast')?.remove()
   const node = el('div', { className: `toast ${failed ? 'error' : ''}`, role: failed ? 'alert' : 'status' }, icon(failed ? 'triangle-alert' : 'circle-check'), el('span', {}, text))
-  node.append(btn(null, { icon: 'x', className: 'ghost square', label: '關閉', onclick: () => node.remove() }))
+  node.append(btn(null, { icon: 'x', className: 'ghost square', label: '关闭', onclick: () => node.remove() }))
   document.body.append(node)
   setTimeout(() => node.remove(), failed ? 12_000 : 4_000)
 }

@@ -14,7 +14,7 @@ async function settle<T>(run: () => Promise<T>): Promise<Result<T>> {
   try {
     return { ok: true, value: await run() }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : '發生未知錯誤。' }
+    return { ok: false, error: error instanceof Error ? error.message : '发生未知错误。' }
   }
 }
 
@@ -25,7 +25,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run): void
 
   async function server(): Promise<Server> {
     const [saved, token] = await Promise.all([account(), orca.secrets.get(TOKEN)])
-    if (!saved || !token) throw new Error('尚未連線到 Gitea。')
+    if (!saved || !token) throw new Error('尚未连接到 Gitea。')
     return { url: saved.url, token }
   }
 
@@ -33,7 +33,7 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run): void
   orca.panels.handle('connect', (input) =>
     settle(async () => {
       const candidate = { url: normalizeUrl(input.url), token: input.token.trim() }
-      if (!/^[\x21-\x7e]+$/.test(candidate.token)) throw new Error('請輸入有效的 token。')
+      if (!/^[\x21-\x7e]+$/.test(candidate.token)) throw new Error('请输入有效的 token。')
       const saved: Account = { url: candidate.url, login: await gitea.login(candidate) }
       // The old address must never be paired with the new token, or the other way around.
       await orca.storage.delete(ACCOUNT)

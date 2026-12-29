@@ -78,7 +78,7 @@ const toTask = (raw: RawTask, repo: string | null): Task => ({
   url: raw.html_url
 })
 
-const clip = (text: string | null | undefined, limit: number): string => (text && text.length > limit ? `${text.slice(0, limit)}\n\n…（內容過長，請在 Gitea 查看全文）` : (text ?? ''))
+const clip = (text: string | null | undefined, limit: number): string => (text && text.length > limit ? `${text.slice(0, limit)}\n\n…（内容过长，请在 Gitea 查看全文）` : (text ?? ''))
 
 const VERDICTS: Record<string, Verdict> = { APPROVED: 'approved', REQUEST_CHANGES: 'changes', COMMENT: 'commented', REQUEST_REVIEW: 'waiting' }
 
@@ -105,7 +105,7 @@ export function reviewersOf(reviews: RawReview[], requested: RawUser[], author: 
 }
 
 const oneLogin = (value: string): string => {
-  if (!/^[\w.-]+$/.test(value)) throw new Error('使用者名稱不正確。')
+  if (!/^[\w.-]+$/.test(value)) throw new Error('用户名不正确。')
   return value
 }
 
@@ -149,8 +149,8 @@ export function createTasks(transport: Transport) {
       const login = (value: string | null) => (value === '@me' ? me : value)
       const { kind, repo } = filters
       const [author, assignee, reviewer, reviewedBy, mentions] = [filters.author, filters.assignee, filters.reviewer, filters.reviewedBy, filters.mentions].map(login)
-      for (const other of [reviewer, reviewedBy]) if (other && other !== me) throw new Error('Gitea 只能依「我」篩選 Reviewer。請用 review-requested:@me 或 reviewed-by:@me。')
-      if (mentions && mentions !== me && !repo) throw new Error('沒有指定 repo 時，只能用 mentions:@me。')
+      for (const other of [reviewer, reviewedBy]) if (other && other !== me) throw new Error('Gitea 只能按“我”筛选 Reviewer。请用 review-requested:@me 或 reviewed-by:@me。')
+      if (mentions && mentions !== me && !repo) throw new Error('没有指定 repo 时，只能用 mentions:@me。')
       // Only the search across repositories knows about reviews, and only one repository's list about other people.
       const across = !repo || Boolean(reviewer || reviewedBy)
       const params: Params = { type: kind, state: filters.state === 'merged' ? 'closed' : filters.state, q: filters.text, labels: filters.labels.join(','), created_by: author ?? undefined }
@@ -278,7 +278,7 @@ export function createTasks(transport: Transport) {
     },
 
     async board(server: Server, repo: string, id: number): Promise<Column[]> {
-      if (!Number.isSafeInteger(id) || id < 1) throw new Error('編號不正確。')
+      if (!Number.isSafeInteger(id) || id < 1) throw new Error('编号不正确。')
       const base = `${repoPath(repo)}/projects/${id}/columns`
       const columns = await every<{ id: number; title: string; color?: string; sorting?: number }>(server, base)
       return Promise.all(
@@ -289,12 +289,12 @@ export function createTasks(transport: Transport) {
     },
 
     async createIssue(server: Server, repo: string, issue: { title: string; body: string; labels: number[]; assignees: string[] }): Promise<Target> {
-      if (!issue.title.trim()) throw new Error('請輸入標題。')
+      if (!issue.title.trim()) throw new Error('请输入标题。')
       const { text } = await write(server, 'POST', `${repoPath(repo)}/issues`, { ...issue, title: issue.title.trim() })
       return { repo, number: (JSON.parse(text) as { number: number }).number }
     },
     async comment(server: Server, { repo, number }: Target, body: string): Promise<void> {
-      if (!body.trim()) throw new Error('請輸入 Comment。')
+      if (!body.trim()) throw new Error('请输入 Comment。')
       await write(server, 'POST', `${itemPath(repo, 'issues', number)}/comments`, { body })
     },
     async setState(server: Server, kind: Kind, { repo, number }: Target, state: 'open' | 'closed'): Promise<void> {
@@ -312,12 +312,12 @@ export function createTasks(transport: Transport) {
       if (remove.length > 0) await write(server, 'DELETE', path, { reviewers: remove.map(oneLogin) })
     },
     async review(server: Server, { repo, number }: Target, event: ReviewEvent, body: string, sha: string): Promise<void> {
-      if (event !== 'APPROVED' && !body.trim()) throw new Error('請輸入 Review 意見。')
+      if (event !== 'APPROVED' && !body.trim()) throw new Error('请输入 Review 意见。')
       await write(server, 'POST', `${itemPath(repo, 'pulls', number)}/reviews`, { event, body, commit_id: sha })
     },
     /** `sha` makes Gitea refuse when someone pushed after the person looked. */
     async merge(server: Server, { repo, number }: Target, options: { style: MergeStyle; sha: string; deleteBranch: boolean; whenChecksSucceed: boolean }): Promise<void> {
-      if (!options.sha) throw new Error('缺少最新的 commit，請重新整理。')
+      if (!options.sha) throw new Error('缺少最新的 commit，请刷新。')
       await write(server, 'POST', `${itemPath(repo, 'pulls', number)}/merge`, {
         do: options.style,
         head_commit_id: options.sha,

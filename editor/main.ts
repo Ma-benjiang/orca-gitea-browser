@@ -49,7 +49,7 @@ const SKIN = 'skin'
 let skin: Skin = 'orca'
 const wear = () => (document.body.dataset.skin = resolveSkin(skin, document.documentElement.classList.contains('dark')))
 const look = btn(null, {
-  icon: 'palette', className: 'ghost square', label: '主題和帳號',
+  icon: 'palette', className: 'ghost square', label: '主题和账号',
   onclick: () =>
     menu(look, [...SKINS.map(([id, text, image]) => ({
       text, icon: image, now: id === skin,
@@ -58,17 +58,17 @@ const look = btn(null, {
         wear()
         void orca.storage.set(SKIN, id).catch(() => undefined)
       }
-    })), null, { text: `中斷連線（${account?.login ?? ''}）`, icon: 'plug', danger: true, run: () => void disconnect() }])
+    })), null, { text: `断开连接（${account?.login ?? ''}）`, icon: 'plug', danger: true, run: () => void disconnect() }])
 })
 
 // ---- Header band
 const repoButton = btn('全部 repo', {
-  icon: 'folder-git-2', after: 'chevron-down', className: 'outline repo', label: '選擇 repo',
+  icon: 'folder-git-2', after: 'chevron-down', className: 'outline repo', label: '选择 repo',
   onclick: () =>
     picker(repoButton, {
       choices: [{ value: '', text: '全部 repo' }, ...repos.map((name) => ({ value: name, text: name }))],
       selected: [view.repo ?? ''],
-      placeholder: '搜尋 repo',
+      placeholder: '搜索 repo',
       onpick: ([name]) => {
         save({ repo: name || null, board: null })
         number = 1
@@ -77,9 +77,9 @@ const repoButton = btn('全部 repo', {
       }
     })
 })
-const external = btn(null, { icon: 'external-link', className: 'ghost square', label: '在瀏覽器開啟 Gitea', onclick: () => account && openExternal(view.repo ? `${account.url}/${view.repo}` : account.url) })
+const external = btn(null, { icon: 'external-link', className: 'ghost square', label: '在浏览器中打开 Gitea', onclick: () => account && openExternal(view.repo ? `${account.url}/${view.repo}` : account.url) })
 const refresh = btn(null, {
-  icon: 'refresh-cw', className: 'ghost square', label: '重新整理',
+  icon: 'refresh-cw', className: 'ghost square', label: '刷新',
   onclick: () => {
     facts.clear()
     forget()
@@ -87,14 +87,14 @@ const refresh = btn(null, {
     void loadRepos()
   }
 })
-const create = btn('新增', {
-  icon: 'plus', className: 'primary create', label: '新增 Issue',
+const create = btn('新建', {
+  icon: 'plus', className: 'primary create', label: '新建 Issue',
   onclick: () =>
     newIssue(repos, view.repo, () => {
       if (view.page === 'issues') void load()
     })
 })
-const header = el('header', 'band header', el('h1', {}, '任務'), el('span', 'source', el('span', 'on', icon('tea', 16), 'Gitea')), repoButton, external, el('span', 'grow'), look, refresh, create)
+const header = el('header', 'band header', el('h1', {}, '任务'), el('span', 'source', el('span', 'on', icon('tea', 16), 'Gitea')), repoButton, external, el('span', 'grow'), look, refresh, create)
 
 // ---- Toolbar band
 const tabs = (
@@ -113,9 +113,9 @@ const tabs = (
   return { page, button }
 })
 const badge = el('span', 'count')
-const filterButton = btn('篩選條件', { icon: 'list-filter', className: 'outline', onclick: () => popover(filterButton, filterPanel(), { end: true, className: 'filters' }) })
+const filterButton = btn('筛选条件', { icon: 'list-filter', className: 'outline', onclick: () => popover(filterButton, filterPanel(), { end: true, className: 'filters' }) })
 filterButton.append(badge)
-const search = el('input', { type: 'text', ariaLabel: '搜尋', placeholder: '搜尋', spellcheck: false })
+const search = el('input', { type: 'text', ariaLabel: '搜索', placeholder: '搜索', spellcheck: false })
 const clear = btn(null, { icon: 'x', className: 'ghost square small', label: '清除', onclick: () => (setQuery(formatQuery({ ...blank(kindNow()), state: 'open' })), search.focus()) })
 const searchBox = el('div', 'search', icon('search'), search, el('kbd', {}, 'Ctrl+F'), clear)
 let typing = 0
@@ -145,7 +145,7 @@ type Active = { text: string; drop: Partial<Filters> }
 function activeFilters(filters: Filters): Active[] {
   const named: Record<keyof typeof PEOPLE, string> = { author: 'Author', assignee: 'Assignee', reviewer: 'Review requested', reviewedBy: 'Reviewed by', mentions: 'Mentions' }
   return [
-    ...(filters.state !== 'open' ? [{ text: `狀態：${STATES.find(([state]) => state === filters.state)![1]}`, drop: { state: 'open' } as const }] : []),
+    ...(filters.state !== 'open' ? [{ text: `状态：${STATES.find(([state]) => state === filters.state)![1]}`, drop: { state: 'open' } as const }] : []),
     ...(filters.draft !== null ? [{ text: filters.draft ? '只看 Draft' : '不含 Draft', drop: { draft: null } }] : []),
     ...(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[]).filter((slot) => filters[slot]).map((slot) => ({ text: `${named[slot]}：${filters[slot] === '@me' ? '我' : filters[slot]}`, drop: { [slot]: null } })),
     ...filters.labels.map((label) => ({ text: `Label：${label}`, drop: { labels: filters.labels.filter((other) => other !== label) } }))
@@ -171,17 +171,17 @@ function filterPanel(): HTMLElement {
     const nobody = { author: null, assignee: null, reviewer: null, reviewedBy: null, mentions: null }
     const who = (text: string, next: Partial<Filters>) => chip(text, Object.entries({ ...nobody, ...next }).every(([slot, value]) => filters[slot as keyof Filters] === value), { ...nobody, ...next })
     const person = (title: string, slot: 'author' | 'assignee') => {
-      const input = el('input', { value: filters[slot] ?? '', placeholder: '使用者名稱或 @me', ariaLabel: title })
+      const input = el('input', { value: filters[slot] ?? '', placeholder: '用户名或 @me', ariaLabel: title })
       input.setAttribute('list', 'people')
       input.addEventListener('change', () => apply({ [slot]: input.value.trim() || null }))
       return el('section', {}, el('h2', {}, title), input)
     }
     const pulls = view.page === 'pulls'
-    const label = el('input', { placeholder: 'Label 名稱，按 Enter 加入', ariaLabel: 'Label' })
+    const label = el('input', { placeholder: 'Label 名称，按 Enter 添加', ariaLabel: 'Label' })
     label.addEventListener('change', () => label.value.trim() && apply({ labels: [...new Set([...filters.labels, label.value.trim()])] }))
     box.replaceChildren(
-      group('狀態', ...STATES.filter(([state]) => pulls || state !== 'merged').map(([state, text]) => chip(text, filters.state === state, { state }))),
-      group('快速篩選', who('所有人', {}), who('我建立的', { author: '@me' }), who('Assign 給我', { assignee: '@me' }), who('提到我', { mentions: '@me' }), ...(pulls ? [who('等我 Review', { reviewer: '@me' }), who('我 Review 過', { reviewedBy: '@me' })] : [])),
+      group('状态', ...STATES.filter(([state]) => pulls || state !== 'merged').map(([state, text]) => chip(text, filters.state === state, { state }))),
+      group('快速筛选', who('所有人', {}), who('我创建的', { author: '@me' }), who('Assign 给我', { assignee: '@me' }), who('提到我', { mentions: '@me' }), ...(pulls ? [who('等我 Review', { reviewer: '@me' }), who('我 Review 过', { reviewedBy: '@me' })] : [])),
       ...(pulls ? [group('Draft', chip('任何', filters.draft === null, { draft: null }), chip('只看 Draft', filters.draft === true, { draft: true }), chip('不含 Draft', filters.draft === false, { draft: false }))] : []),
       el('div', 'two', person('Author', 'author'), person('Assignee', 'assignee')),
       el(
@@ -225,7 +225,7 @@ function drawToolbar(): void {
 // ---- List
 const notice = el('div', 'notice')
 const list = el('div', 'list')
-const pager = el('nav', { className: 'pager', ariaLabel: '分頁' })
+const pager = el('nav', { className: 'pager', ariaLabel: '分页' })
 const home = el('section', 'home', header, toolbar, pills, notice, list, pager)
 const app = el('main', {}, home)
 
@@ -278,14 +278,14 @@ function row(task: Task, wanted: () => boolean): HTMLElement {
   if (task.comments > 0) second.append(el('span', 'inline', icon('message-square', 12), String(task.comments)))
   const title = el('button', { type: 'button', className: 'title truncate', title: task.title, textContent: task.title })
   const more = btn(null, {
-    icon: 'chevron-down', className: 'outline tiny square', label: '更多動作',
+    icon: 'chevron-down', className: 'outline tiny square', label: '更多操作',
     onclick: () =>
       menu(more, [
-        { text: '在瀏覽器開啟', icon: 'external-link', run: () => openExternal(task.url) },
-        { text: '複製連結', icon: 'copy', run: () => void copy(task.url) }
+        { text: '在浏览器中打开', icon: 'external-link', run: () => openExternal(task.url) },
+        { text: '复制链接', icon: 'copy', run: () => void copy(task.url) }
       ])
   })
-  const start = el('span', 'split', btn('開始', { after: 'arrow-right', className: 'outline tiny', onclick: () => void startAgent(task) }), more)
+  const start = el('span', 'split', btn('开始', { after: 'arrow-right', className: 'outline tiny', onclick: () => void startAgent(task) }), more)
   const cells: Child[] = [
     el('span', 'cell id', el('span', `number tone-${tone}`, stateIcon(task), el('span', {}, `#${task.number}`))),
     el('span', 'cell name', el('span', 'first', title, tone === 'merged' || tone === 'closed' ? stateBadge(task) : null, view.repo ? null : el('span', { className: 'from truncate', title: task.repo }, task.repo)), second)
@@ -327,7 +327,7 @@ const skeleton = () => Array.from({ length: 12 }, () => el('div', 'row', ...Arra
 const empty = (title: string, about: string) => el('div', 'empty', icon('inbox', 24), el('h2', {}, title), el('p', 'muted', about))
 
 function problem(message: string): void {
-  notice.replaceChildren(el('p', { className: 'alert bad', role: 'alert' }, icon('triangle-alert'), el('span', 'grow', message), btn('重試', { className: 'outline', onclick: () => void load() })))
+  notice.replaceChildren(el('p', { className: 'alert bad', role: 'alert' }, icon('triangle-alert'), el('span', 'grow', message), btn('重试', { className: 'outline', onclick: () => void load() })))
 }
 
 function drawPager({ total, pageSize }: TaskPage): void {
@@ -338,16 +338,16 @@ function drawPager({ total, pageSize }: TaskPage): void {
     void load()
   }
   pager.replaceChildren(
-    el('span', 'muted', `共 ${total} 項`), el('span', 'grow'),
+    el('span', 'muted', `共 ${total} 项`), el('span', 'grow'),
     ...(last < 2 ? [] : [
-      btn('上一頁', { icon: 'chevron-left', className: 'ghost', disabled: number <= 1, onclick: go(number - 1) }),
+      btn('上一页', { icon: 'chevron-left', className: 'ghost', disabled: number <= 1, onclick: go(number - 1) }),
       ...pageNumbers(number, last).map((page) => {
         if (page === null) return el('span', 'muted', '…')
         const button = btn(String(page), { className: `ghost page ${page === number ? 'on' : ''}`, onclick: go(page) })
         if (page === number) button.setAttribute('aria-current', 'page')
         return button
       }),
-      btn('下一頁', { after: 'chevron-right', className: 'ghost', disabled: number >= last, onclick: go(number + 1) })
+      btn('下一页', { after: 'chevron-right', className: 'ghost', disabled: number >= last, onclick: go(number + 1) })
     ])
   )
 }
@@ -360,7 +360,7 @@ async function load(): Promise<void> {
   list.className = `list ${view.page}`
   if (view.page === 'projects') await loadBoards(wanted)
   else {
-    const names = view.page === 'pulls' ? ['ID', '標題 / 上下文', 'Reviewers', 'Checks', 'Merge', '已更新', ''] : ['ID', '標題 / 上下文', 'Assignees', '狀態', '已更新', '']
+    const names = view.page === 'pulls' ? ['ID', '标题 / 上下文', 'Reviewers', 'Checks', 'Merge', '已更新', ''] : ['ID', '标题 / 上下文', 'Assignees', '状态', '已更新', '']
     const heading = el('div', 'row heading', ...names.map((name, index) => el('span', index < 2 ? `cell ${['id', 'name'][index]}` : 'cell', name)))
     list.replaceChildren(heading, ...skeleton())
     pager.replaceChildren()
@@ -368,8 +368,8 @@ async function load(): Promise<void> {
     if (!wanted()) return
     if (answer.ok) {
       const { items, partial } = answer.value
-      list.replaceChildren(heading, ...items.map((task) => row(task, wanted)), ...(items.length === 0 ? [empty(view.page === 'pulls' ? '沒有符合的 PR' : '沒有符合的 Issue', '請調整篩選條件或搜尋文字。')] : []))
-      if (partial) notice.replaceChildren(el('p', 'alert', icon('triangle-alert'), 'Gitea 不支援這個篩選組合，所以只檢查了最前面的 500 項。請選擇 repo 或縮小範圍。'))
+      list.replaceChildren(heading, ...items.map((task) => row(task, wanted)), ...(items.length === 0 ? [empty(view.page === 'pulls' ? '没有匹配的 PR' : '没有匹配的 Issue', '请调整筛选条件或搜索内容。')] : []))
+      if (partial) notice.replaceChildren(el('p', 'alert', icon('triangle-alert'), 'Gitea 不支持这个筛选组合，因此只检查了最前面的 500 项。请选择 repo 或缩小范围。'))
       drawPager(answer.value)
     } else {
       list.replaceChildren(heading)
@@ -383,12 +383,12 @@ async function load(): Promise<void> {
 async function loadBoards(wanted: () => boolean): Promise<void> {
   pager.replaceChildren()
   const { repo } = view
-  if (!repo) return list.replaceChildren(empty('請先選擇 repo', 'Gitea 的 Project 屬於單一 repo。請在上方選擇一個。'))
-  list.replaceChildren(el('p', 'muted pad', '載入 Project 中…'))
+  if (!repo) return list.replaceChildren(empty('请先选择 repo', 'Gitea 的 Project 属于单个 repo。请在上方选择一个。'))
+  list.replaceChildren(el('p', 'muted pad', '加载 Project 中…'))
   const boards = await ask(orca.plugin.request('boards', { repo }))
   if (!wanted()) return
   if (!boards.ok) return list.replaceChildren(), problem(boards.error)
-  if (boards.value.length === 0) return list.replaceChildren(empty('沒有 Project', '這個 repo 沒有 Open 的 Project。'))
+  if (boards.value.length === 0) return list.replaceChildren(empty('没有 Project', '这个 repo 没有 Open 的 Project。'))
   const chosen: Board = boards.value.find(({ id }) => id === view.board) ?? boards.value[0]
   const columns = await ask(orca.plugin.request('board', { repo, id: chosen.id }))
   if (!wanted()) return
@@ -417,10 +417,10 @@ async function loadRepos(): Promise<void> {
 }
 
 function connectForm(failure: string): HTMLElement {
-  const url = el('input', { placeholder: 'https://git.example.com', ariaLabel: '網址', spellcheck: false })
+  const url = el('input', { placeholder: 'https://git.example.com', ariaLabel: '网址', spellcheck: false })
   const token = el('input', { type: 'password', placeholder: 'Access token', ariaLabel: 'Token', autocomplete: 'off' })
   const error = el('p', { className: 'error', role: 'alert' }, failure)
-  const go = btn('連線', {
+  const go = btn('连接', {
     icon: 'plug', className: 'primary',
     onclick: async () => {
       go.disabled = true
@@ -431,7 +431,7 @@ function connectForm(failure: string): HTMLElement {
       await useAccount()
     }
   })
-  const box = el('section', 'connect', el('h1', {}, '連線到 Gitea'), el('p', 'muted', 'token 存在 Orca 的加密儲存區。寫入功能需要 repository 和 issue 的寫入權限，以及 user 的讀取權限。'), url, token, error, go)
+  const box = el('section', 'connect', el('h1', {}, '连接到 Gitea'), el('p', 'muted', 'token 存储在 Orca 的加密存储区。写入功能需要 repository 和 issue 的写入权限，以及 user 的读取权限。'), url, token, error, go)
   box.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing && event.target !== go) go.click()
   })

@@ -20,7 +20,7 @@ export const runOrca: Run = (args) =>
   new Promise((resolve, reject) => {
     execFile(command(), args, { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, cwd: env.USERPROFILE ?? env.HOME }, (error, stdout) => {
       // A refusal is printed as JSON too, with the reason.
-      if (error && !stdout.includes('{')) reject(new Error(error.code === 'ENOENT' ? '找不到 Orca 的命令列工具。' : 'Orca 命令列沒有完成。'))
+      if (error && !stdout.includes('{')) reject(new Error(error.code === 'ENOENT' ? '找不到 Orca 的命令行工具。' : 'Orca 命令行未完成。'))
       else resolve(stdout)
     })
   })
@@ -31,16 +31,16 @@ async function ask<T>(run: Run, args: string[]): Promise<T> {
   try {
     answer = JSON.parse(text.slice(text.indexOf('{')))
   } catch {
-    throw new Error('看不懂 Orca 命令列的回應。')
+    throw new Error('无法解析 Orca 命令行的响应。')
   }
-  if (!answer.ok) throw new Error(answer.error?.message ?? 'Orca 拒絕了這個要求。')
+  if (!answer.ok) throw new Error(answer.error?.message ?? 'Orca 拒绝了这个请求。')
   return answer.result as T
 }
 
 type RawHost = { id?: string; name?: string; kind?: string }
 
 export async function places(run: Run): Promise<Place[]> {
-  const hosts = [{ host: 'local', hostName: '本機' }]
+  const hosts = [{ host: 'local', hostName: '本机' }]
   const listed = await ask<{ hosts?: RawHost[] }>(run, ['host', 'list', '--include-wsl']).catch(() => ({ hosts: [] as RawHost[] }))
   for (const raw of listed.hosts ?? []) {
     if (raw.kind === 'environment' && raw.name) hosts.push({ host: raw.name, hostName: raw.name })
@@ -61,9 +61,9 @@ export async function places(run: Run): Promise<Place[]> {
 }
 
 export function launchArgs({ place, agent, prompt, name, url }: Launch): string[] {
-  if (!/^[a-z][a-z0-9-]*$/.test(agent)) throw new Error('agent 名稱不正確。')
-  if (!prompt.trim()) throw new Error('請輸入給 agent 的指示。')
-  if (prompt.length > 12_000) throw new Error('指示過長，請縮短到 12,000 字以內。')
+  if (!/^[a-z][a-z0-9-]*$/.test(agent)) throw new Error('agent 名称不正确。')
+  if (!prompt.trim()) throw new Error('请输入给 agent 的指示。')
+  if (prompt.length > 12_000) throw new Error('指示过长，请缩短到 12,000 字以内。')
   // A value that starts with a dash would read as an option.
   const text = prompt.trim().replace(/^-/, ' -')
   const common = ['--environment', place.host, '--agent', agent, '--prompt', text]
@@ -103,6 +103,6 @@ export async function openInWsl(run: Run, { host, id }: WslWorkspace, file: stri
 export async function openPanel(run: Run): Promise<void> {
   const listed = await ask<{ plugins?: { pluginKey: string }[] }>(run, ['plugin', 'list'])
   const key = listed.plugins?.find(({ pluginKey }) => pluginKey.endsWith('.gitea-browser'))?.pluginKey
-  if (!key) throw new Error('找不到這個外掛的側邊欄面板。')
+  if (!key) throw new Error('找不到这个插件的侧边栏面板。')
   await ask(run, ['plugin', 'open', key, '--panel', 'gitea'])
 }

@@ -6,9 +6,9 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { openInWsl, openPanel, recentWsl, type Run } from './orca-cli'
 
 /** Orca shows this name on the tab. */
-export const FILE = 'Gitea 任務'
+export const FILE = 'Gitea 任务'
 /** Orca cannot bring a file tab of a WSL workspace to the front, so the person has to pick it. */
-export const PICK = '請點上方的「Gitea 任務」分頁。'
+export const PICK = '请点击上方的“Gitea 任务”标签页。'
 /** Orca runs its own Tasks page when a replacement takes 2 s. */
 const PATIENCE_MS = 1_500
 export type Disk = { exists: (path: string) => boolean; create: (path: string) => void }
@@ -34,7 +34,7 @@ export async function openBoard(orca: OrcaWorkerApi, run: Run, files: Disk = dis
     }
   }
   const workspace = focused ?? local[0]
-  if (!workspace) return '找不到可以開啟分頁的工作區。請先在 Orca 開啟一個 Project。'
+  if (!workspace) return '找不到可以打开标签页的工作区。请先在 Orca 打开一个 Project。'
   keepFile(join(workspace.path, FILE), files)
   await orca.host.call('workspace.open', { workspaceId: workspace.id })
   await orca.host.call('editor.open', { workspaceId: workspace.id, path: FILE })

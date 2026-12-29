@@ -7,12 +7,12 @@ export async function ask<T>(request: Promise<Result<T>>): Promise<Result<T>> {
   try {
     return await request
   } catch (cause) {
-    return { ok: false, error: cause instanceof Error ? cause.message : 'Orca 無法執行這個要求。' }
+    return { ok: false, error: cause instanceof Error ? cause.message : 'Orca 无法执行这个请求。' }
   }
 }
 
 export function openExternal(url: string): void {
-  void orca.shell?.openExternal(url).catch((cause: unknown) => toast(cause instanceof Error ? cause.message : '無法開啟瀏覽器。', true))
+  void orca.shell?.openExternal(url).catch((cause: unknown) => toast(cause instanceof Error ? cause.message : '无法打开浏览器。', true))
 }
 
 export async function copy(text: string): Promise<void> {
@@ -25,9 +25,9 @@ export async function copy(text: string): Promise<void> {
     area.select()
     const copied = document.execCommand('copy')
     area.remove()
-    if (!copied) return toast(`無法複製。網址：${text}`, true)
+    if (!copied) return toast(`无法复制。网址：${text}`, true)
   }
-  toast('已複製連結')
+  toast('已复制链接')
 }
 
 export const keyOf = ({ repo, number }: Target) => `${repo}#${number}`
@@ -130,7 +130,7 @@ export const VERDICT: Record<Verdict, { text: string; icon: string; tone: string
 export function reviewSummary(reviewers: Reviewer[]): { text: string; tone: string } {
   const has = (verdict: Verdict) => reviewers.some((entry) => entry.verdict === verdict)
   const verdict: Verdict | null = has('changes') ? 'changes' : has('waiting') ? 'waiting' : has('approved') ? 'approved' : has('commented') ? 'commented' : null
-  return verdict ? VERDICT[verdict] : { text: '無', tone: 'muted' }
+  return verdict ? VERDICT[verdict] : { text: '无', tone: 'muted' }
 }
 
 export const CHECK: Record<CheckState, { text: string; icon: string; tone: string }> = {
@@ -142,7 +142,7 @@ export const CHECK: Record<CheckState, { text: string; icon: string; tone: strin
 
 export function checkSummary(checks: Check[]): { text: string; icon: string; tone: string } {
   const count = (state: CheckState) => checks.filter((check) => check.state === state).length
-  if (checks.length === 0) return { text: '無', icon: 'circle-minus', tone: 'muted' }
+  if (checks.length === 0) return { text: '无', icon: 'circle-minus', tone: 'muted' }
   if (count('failure')) return { ...CHECK.failure, text: `${count('failure')} failed` }
   if (count('pending')) return { ...CHECK.pending, text: `${count('pending')} running` }
   return { ...CHECK.success, text: `${count('success')} passed` }

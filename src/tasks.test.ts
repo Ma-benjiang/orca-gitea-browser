@@ -13,7 +13,7 @@ const raw = (number: number, more: object = {}) => ({
 const filters = (next: Partial<Filters>): Filters => ({
   kind: 'pulls', state: 'open', repo: null, text: '', draft: null, author: null, assignee: null, reviewer: null, reviewedBy: null, mentions: null, labels: [], ...next
 })
-const local: Place = { host: 'local', hostName: '本機', type: 'workspace', id: 'r::/x', name: 'x', path: '/x' }
+const local: Place = { host: 'local', hostName: '本机', type: 'workspace', id: 'r::/x', name: 'x', path: '/x' }
 
 async function setup(answer: (url: URL, call: Call) => Reply, run = async (_: string[]) => '{"ok":true,"result":{}}') {
   const seen: { path: string; method: string; body: unknown; token: string }[] = []
@@ -89,7 +89,7 @@ test('refuses bad writes before they leave, and explains a read-only token', asy
   assert.equal((await worker.request('review', { ...at, event: 'REQUEST_CHANGES', body: '', sha: 'a' })).ok, false)
   assert.equal(seen.length, 0)
   const refused = await worker.request('comment', { ...at, body: 'x' })
-  assert.ok(!refused.ok && refused.error.includes('寫入權限') && refused.error.includes('token scope'))
+  assert.ok(!refused.ok && refused.error.includes('写入权限') && refused.error.includes('token scope'))
 })
 
 test('fetches pictures only from the server, without the token', async () => {
