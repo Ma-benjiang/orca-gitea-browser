@@ -443,7 +443,7 @@ button.disclosure-head:hover{background:var(--hover)}
 .split-cell{display:flex;min-width:0;overflow:hidden;border-right:1px solid var(--hairline)}
 .split-cell:last-child{border-right:0}
 .split-cell .src{white-space:pre-wrap;overflow-wrap:anywhere;padding-right:10px}
-.split-cell.add{background:var(--add)}.split-cell.del{background:var(--rem)}.split-cell.empty{background:color-mix(in srgb,var(--surface2) 30%,transparent)}
+.split-cell.add{background:var(--add)}.split-cell.del{background:var(--rem)}.split-cell.empty{padding:0;margin:0;text-align:left;background:color-mix(in srgb,var(--surface2) 30%,transparent)}
 .more-lines{margin:6px}
 
 /* ---- Project Boards */

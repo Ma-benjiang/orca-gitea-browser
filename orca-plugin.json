@@ -156,33 +156,33 @@
   "icon": "assets/gitea.png",
   "cover": {
     "path": "assets/store/cover.png",
-    "alt": "Gitea Browser: a list of pull requests in a wide tab, and a list of issues in a narrow sidebar"
+    "alt": "Gitea Browser：宽屏分栏视图与窄侧边栏视图，集成当前工作区 PR 卡片与实时工作区胶囊"
   },
   "screenshots": [
     {
       "path": "assets/store/pull-requests.png",
-      "alt": "A table of nine pull requests with reviewers, checks and merge state",
-      "caption": "Pull requests, with reviewers, checks and merge state"
+      "alt": "宽屏分栏视图：左侧显示当前工作区 PR 卡片、实时工作区状态胶囊与 Checks，右侧显示 PR 详情",
+      "caption": "宽屏分栏视图，自动匹配当前工作区 PR 与实时状态胶囊"
     },
     {
       "path": "assets/store/conversation.png",
-      "alt": "A pull request with its description, comments, an approval and the Merge button",
-      "caption": "Read, comment, review and merge"
+      "alt": "浅色主题下的 PR 详情页，包含工作区胶囊、展开的 Checks 卡片、行内评审评论与底部评论框",
+      "caption": "阅读 PR 详情、展开 Checks、评论、Review 与 Merge"
     },
     {
       "path": "assets/store/files-changed.png",
-      "alt": "The changed files of a pull request, with added and removed lines",
-      "caption": "Read the changed files"
+      "alt": "深色主题下的 Files changed 双栏对比 Diff 视图，包含文件过滤与增删统计工具栏",
+      "caption": "支持 Unified / Split 双栏对比的 Files changed 查看器"
     },
     {
       "path": "assets/store/project-board.png",
-      "alt": "A project board with four columns of issues",
-      "caption": "Project boards (read-only)"
+      "alt": "浅色主题下的仓库 Project 看板，四列卡片带列顶色条、标签与负责人头像",
+      "caption": "仓库 Project 看板（只读），支持一键交给 Agent"
     },
     {
       "path": "assets/store/start-agent.png",
-      "alt": "A dialog to choose a workspace, an agent and the instructions",
-      "caption": "Start an Orca agent on a PR or an issue"
+      "alt": "交给 Agent 处理弹窗，智能排序匹配仓库与工作区，并支持选择 Agent 与打开方式",
+      "caption": "智能排序匹配仓库与工作区，一键交给 Orca Agent 处理"
     }
   ]
 }
