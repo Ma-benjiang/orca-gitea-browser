@@ -658,6 +658,7 @@ function showDetail(task: Task, tab: Tab = 'talk'): void {
     onchanged: () => {
       dirty = true
       facts.clear()
+      if (focusedBanner && keyOf(focusedBanner.task) === keyOf(task)) void syncFocusedPull(true)
       if (isSplitNow()) void load(true)
     },
     onback: () => {

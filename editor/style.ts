@@ -373,6 +373,34 @@ button.disclosure-head:hover{background:var(--hover)}
 .sub-toolbar{display:flex;align-items:center;gap:6px}
 
 /* Description & Activity */
+.hero-title-row{display:flex;align-items:flex-start;gap:8px}
+.hero-title-row h1{flex:1;min-width:0}
+.title-edit-btn{flex:none;margin-top:2px;color:var(--orca-muted-foreground);opacity:.55}
+.hero-title-row:hover .title-edit-btn,.title-edit-btn:focus-visible{opacity:1;color:var(--orca-foreground)}
+.title-editor{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.title-editor input{
+  flex:1;min-width:200px;height:34px;padding:0 10px;border:1px solid var(--orca-ring);
+  border-radius:8px;background:var(--surface1);font-size:15px;font-weight:600;outline:0;
+}
+
+.desc-section{display:flex;flex-direction:column;gap:6px}
+.desc-head{display:flex;align-items:center;gap:6px;min-height:22px}
+.desc-label{font-size:11.5px;font-weight:500;color:var(--orca-muted-foreground)}
+.desc-edit-btn{color:var(--orca-muted-foreground)}
+.desc-edit-btn:hover:enabled{color:var(--orca-foreground)}
+.desc-editor{border:1px solid var(--orca-border);border-radius:10px;background:var(--surface1);overflow:hidden}
+.desc-editor:focus-within{border-color:var(--orca-ring)}
+.desc-editor-head{
+  display:flex;align-items:center;gap:8px;padding:6px 10px;
+  border-bottom:1px solid var(--hairline);background:var(--surface2);
+}
+.tiny-hint{font-size:11px}
+.desc-editor textarea{
+  display:block;width:100%;min-height:110px;padding:12px 14px;border:0;
+  background:transparent;outline:0;resize:vertical;font-size:13px;line-height:1.55;
+}
+.desc-preview{min-height:110px;padding:12px 14px}
+
 .description{padding:2px 0}
 .activity{display:flex;flex-direction:column;gap:8px}
 .section-toggle{

@@ -263,3 +263,35 @@ test('finds PRs by branch safely, ignoring defaults and forks, and preferring me
   const noStatus = await worker.request('branchPull', { repo: 'a/b', branch: 'old-branch', fresh: true })
   assert.ok(noStatus.ok && noStatus.value?.task.number === 4 && noStatus.value.checks.length === 0)
 })
+
+test('edits PR/Issue title and body safely and flags truncated bodies', async () => {
+  let bodyLen = 10
+  const { worker, seen } = await setup((url, call) => {
+    if (call.method === 'PATCH') return { status: 200, total: null, text: '{}' }
+    if (url.pathname.endsWith('/comments')) return json([])
+    return json(raw(7, { body: 'x'.repeat(bodyLen) }))
+  })
+  const at = { repo: 'a/b', number: 7 }
+
+  assert.equal((await worker.request('editTask', { ...at, kind: 'pulls', title: '   ' })).ok, false)
+  assert.equal((await worker.request('editTask', { ...at, kind: 'pulls' })).ok, false)
+  assert.equal(seen.length, 0)
+
+  const okPr = await worker.request('editTask', { ...at, kind: 'pulls', body: 'updated' })
+  const okIssue = await worker.request('editTask', { ...at, kind: 'issues', title: ' New Title ', body: '' })
+  assert.ok(okPr.ok && okIssue.ok)
+  assert.deepEqual(
+    seen.map(({ method, path, body }) => [method, path, body]),
+    [
+      ['PATCH', '/repos/a/b/pulls/7', { body: 'updated' }],
+      ['PATCH', '/repos/a/b/issues/7', { title: 'New Title', body: '' }]
+    ]
+  )
+
+  const shortDetail = await worker.request('task', { ...at, kind: 'issues' })
+  assert.ok(shortDetail.ok && shortDetail.value.bodyTruncated === false)
+
+  bodyLen = 40_005
+  const longDetail = await worker.request('task', { ...at, kind: 'issues' })
+  assert.ok(longDetail.ok && longDetail.value.bodyTruncated === true && longDetail.value.body.length > 40_000)
+})

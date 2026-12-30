@@ -119,6 +119,7 @@ export type TaskDetail = {
   task: Task
   createdAt: number
   body: string
+  bodyTruncated?: boolean
   milestone: string | null
   pull: PullFacts | null
   thread: Remark[]
@@ -217,6 +218,10 @@ declare module 'orca' {
     createIssue: {
       input: { repo: string; title: string; body: string; labels: number[]; assignees: string[] }
       output: Result<Target>
+    }
+    editTask: {
+      input: Target & { kind: Kind; title?: string; body?: string }
+      output: Result<null>
     }
     comment: { input: Target & { body: string }; output: Result<null> }
     setState: { input: Target & { kind: Kind; state: 'open' | 'closed' }; output: Result<null> }

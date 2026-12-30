@@ -357,10 +357,12 @@ export function createTasks(transport: Transport) {
         if ((budget -= body.length) < 0) break
         thread.unshift({ ...remark, body })
       }
+      const rawBody = issue.data.body ?? ''
       return {
         task: toTask(issue.data, repo),
         createdAt: Date.parse(issue.data.created_at ?? issue.data.updated_at),
-        body: clip(issue.data.body, MAX_BODY),
+        body: clip(rawBody, MAX_BODY),
+        bodyTruncated: rawBody.length > MAX_BODY,
         milestone: issue.data.milestone?.title ?? null,
         pull: pull?.facts ?? null,
         thread,
@@ -434,6 +436,17 @@ export function createTasks(transport: Transport) {
       if (!issue.title.trim()) throw new Error('请输入标题。')
       const { text } = await write(server, 'POST', `${repoPath(repo)}/issues`, { ...issue, title: issue.title.trim() })
       return { repo, number: (JSON.parse(text) as { number: number }).number }
+    },
+    async editTask(server: Server, kind: Kind, { repo, number }: Target, patch: { title?: string; body?: string }): Promise<void> {
+      const payload: Record<string, string> = {}
+      if (patch.title !== undefined) {
+        const trimmed = patch.title.trim()
+        if (!trimmed) throw new Error('标题不能为空。')
+        payload.title = trimmed
+      }
+      if (patch.body !== undefined) payload.body = patch.body
+      if (Object.keys(payload).length === 0) throw new Error('没有可保存的更改。')
+      await write(server, 'PATCH', itemPath(repo, kind, number), payload)
     },
     async comment(server: Server, { repo, number }: Target, body: string): Promise<void> {
       if (!body.trim()) throw new Error('请输入评论内容。')

@@ -168,6 +168,11 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
   let diffMode: DiffMode = savedDiffMode
   let context: OrcaContext | null = options.context ?? null
   let linkedWs: OrcaWorkspace | null = options.linkedWorkspace ?? null
+  let editingBody = false
+  let bodyDraft = ''
+  let bodyPreview = false
+  let editingTitle = false
+  let titleDraft = ''
   const collapsedCards = new Set<string>()
 
   const pull = isPull(start)
@@ -181,6 +186,34 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
   const changed = () => {
     options.onchanged()
     void load()
+  }
+
+  function startBodyEdit(detail: TaskDetail): void {
+    if (detail.bodyTruncated) {
+      toast('正文过长已截断，请在 Gitea 网页端编辑。', true)
+      return
+    }
+    editingBody = true
+    bodyDraft = detail.body
+    bodyPreview = false
+    if (tab !== 'talk') tab = 'talk'
+    draw()
+    const area = body.querySelector<HTMLTextAreaElement>('.desc-editor textarea')
+    if (area) {
+      area.focus()
+      area.setSelectionRange(area.value.length, area.value.length)
+    }
+  }
+
+  function startTitleEdit(): void {
+    editingTitle = true
+    titleDraft = task.title
+    draw()
+    const input = body.querySelector<HTMLInputElement>('.title-editor input')
+    if (input) {
+      input.focus()
+      input.select()
+    }
   }
 
   const resolveLinked = (): OrcaWorkspace | null => {
@@ -212,6 +245,8 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
       onclick: () =>
         menu(more, [
           { text: '刷新详情', icon: 'refresh-cw', run: () => void load() },
+          ...(full ? [{ text: '编辑描述', icon: 'pencil', run: () => startBodyEdit(full!) }] : []),
+          { text: '编辑标题', icon: 'pencil', run: () => startTitleEdit() },
           ...(facts?.head ? [{ text: `复制分支：${facts.head}`, icon: 'git-branch', run: () => void copy(facts.head, '已复制分支名') }] : []),
           { text: '在浏览器中打开', icon: 'external-link', run: () => openExternal(task.url) },
           { text: '复制链接', icon: 'copy', run: () => void copy(task.url) },
@@ -335,10 +370,78 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
       detail.milestone ? property('Milestone', [el('span', 'prop-val', detail.milestone)]) : null
     )
 
+    let titleNode: HTMLElement
+    if (editingTitle) {
+      const input = el('input', { type: 'text', ariaLabel: '标题', value: titleDraft })
+      const cancelBtn = btn('取消', {
+        className: 'ghost small',
+        onclick: () => {
+          editingTitle = false
+          draw()
+        }
+      })
+      const saveBtn = btn('保存', {
+        className: 'primary small',
+        onclick: async () => {
+          const trimmed = input.value.trim()
+          if (!trimmed) {
+            toast('标题不能为空。', true)
+            input.focus()
+            return
+          }
+          if (trimmed === task.title) {
+            editingTitle = false
+            draw()
+            return
+          }
+          saveBtn.disabled = cancelBtn.disabled = input.disabled = true
+          const answer = await ask(orca.plugin.request('editTask', { ...place, kind, title: trimmed }))
+          saveBtn.disabled = cancelBtn.disabled = input.disabled = false
+          if (!answer.ok) {
+            toast(answer.error, true)
+            input.focus()
+            return
+          }
+          task = { ...task, title: trimmed }
+          if (full) full = { ...full, task }
+          editingTitle = false
+          toast('已更新标题')
+          changed()
+        }
+      })
+      input.addEventListener('input', () => {
+        titleDraft = input.value
+      })
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.isComposing) {
+          event.preventDefault()
+          saveBtn.click()
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          editingTitle = false
+          draw()
+        }
+      })
+      titleNode = el('div', 'title-editor', input, saveBtn, cancelBtn)
+    } else {
+      titleNode = el(
+        'div',
+        'hero-title-row',
+        el('h1', {}, task.title, el('span', 'muted hero-num', ` #${task.number}`)),
+        btn(null, {
+          icon: 'pencil',
+          className: 'ghost square tiny title-edit-btn',
+          label: '编辑标题',
+          onclick: () => startTitleEdit()
+        })
+      )
+    }
+
     return el(
       'div',
       'hero',
-      el('h1', {}, task.title, el('span', 'muted hero-num', ` #${task.number}`)),
+      titleNode,
       el(
         'div',
         'meta',
@@ -429,6 +532,142 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
     return card
   }
 
+  function descriptionSection(detail: TaskDetail): HTMLElement {
+    if (!editingBody) {
+      const desc = el(
+        'div',
+        'description',
+        detail.body ? markdown(detail.body) : el('p', 'muted', '暂无描述，点击右上角“编辑”添加。')
+      )
+      desc.addEventListener('dblclick', () => {
+        const selected = window.getSelection()?.toString() ?? ''
+        if (!selected && !detail.bodyTruncated) startBodyEdit(detail)
+      })
+      return el(
+        'section',
+        'desc-section',
+        el(
+          'div',
+          'desc-head',
+          el('span', 'desc-label', '描述'),
+          el('span', 'grow'),
+          btn('编辑', {
+            icon: 'pencil',
+            className: 'ghost tiny desc-edit-btn',
+            label: detail.bodyTruncated ? '正文过长已截断，请在 Gitea 网页端编辑' : '编辑描述',
+            disabled: Boolean(detail.bodyTruncated),
+            onclick: () => startBodyEdit(detail)
+          })
+        ),
+        desc
+      )
+    }
+
+    let saving = false
+    const saveBtn = btn('保存', {
+      className: 'primary',
+      disabled: bodyDraft === detail.body,
+      onclick: async () => {
+        if (saving || bodyDraft === detail.body) return
+        saving = true
+        saveBtn.disabled = cancelBtn.disabled = true
+        if (area) area.disabled = true
+        const answer = await ask(orca.plugin.request('editTask', { ...place, kind, body: bodyDraft }))
+        saving = false
+        cancelBtn.disabled = false
+        if (area) area.disabled = false
+        if (!answer.ok) {
+          saveBtn.disabled = bodyDraft === detail.body
+          toast(answer.error, true)
+          return
+        }
+        if (full) full = { ...full, body: bodyDraft, bodyTruncated: false }
+        editingBody = false
+        toast('已更新描述')
+        changed()
+      }
+    })
+    const cancelBtn = btn('取消', {
+      className: 'ghost',
+      onclick: () => {
+        editingBody = false
+        draw()
+      }
+    })
+
+    const editTab = btn('编辑', {
+      className: `seg ${!bodyPreview ? 'on' : ''}`.trim(),
+      onclick: () => {
+        if (!bodyPreview) return
+        bodyPreview = false
+        draw()
+        body.querySelector<HTMLTextAreaElement>('.desc-editor textarea')?.focus()
+      }
+    })
+    const previewTab = btn('预览', {
+      className: `seg ${bodyPreview ? 'on' : ''}`.trim(),
+      onclick: () => {
+        if (bodyPreview) return
+        bodyPreview = true
+        draw()
+      }
+    })
+
+    let area: HTMLTextAreaElement | null = null
+    let contentNode: HTMLElement
+    if (bodyPreview) {
+      contentNode = el(
+        'div',
+        'desc-preview',
+        bodyDraft.trim() ? markdown(bodyDraft) : el('p', 'muted', '暂无内容可预览。')
+      )
+    } else {
+      area = el('textarea', {
+        rows: Math.min(14, Math.max(4, bodyDraft.split('\n').length + 1)),
+        placeholder: '添加描述（支持 Markdown）…',
+        ariaLabel: '描述',
+        value: bodyDraft
+      })
+      area.addEventListener('input', () => {
+        bodyDraft = area!.value
+        saveBtn.disabled = saving || bodyDraft === detail.body
+      })
+      area.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault()
+          if (!saveBtn.disabled) saveBtn.click()
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          editingBody = false
+          draw()
+        }
+      })
+      contentNode = area
+    }
+
+    return el(
+      'section',
+      'desc-editor',
+      el(
+        'div',
+        'desc-editor-head',
+        el('div', 'seg-group', editTab, previewTab),
+        el('span', 'grow'),
+        el('span', 'muted tiny-hint', '支持 Markdown')
+      ),
+      contentNode,
+      el(
+        'div',
+        'composer-foot',
+        cancelBtn,
+        el('span', 'grow'),
+        el('span', 'muted hint compact-hide', modEnter()),
+        saveBtn
+      )
+    )
+  }
+
   function talk(detail: TaskDetail): HTMLElement {
     const facts = detail.pull
     const text = el('textarea', {
@@ -485,7 +724,7 @@ export function detailPage(start: Task, initialTab: Tab, options: DetailOptions)
       'reading-column',
       hero(detail),
       facts && checksDisclosure(facts),
-      el('div', 'description', detail.body ? markdown(detail.body) : el('p', 'muted', '暂无描述。')),
+      descriptionSection(detail),
       detail.hidden > 0 || detail.thread.length > 0
         ? el(
             'section',

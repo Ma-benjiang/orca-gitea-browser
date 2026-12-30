@@ -398,6 +398,13 @@ export function start(orca: OrcaWorkerApi, transport: Transport, run: Run, deps:
 
   // ---- Writes
   orca.panels.handle('createIssue', ({ repo, ...issue }) => settle(async () => tasks.createIssue((await requireServer()).server, repo, issue)))
+  orca.panels.handle('editTask', ({ kind, title, body, ...target }) =>
+    settle(async () => {
+      await tasks.editTask((await requireServer()).server, kind, target, { title, body })
+      branchPullCache.clear()
+      return null
+    })
+  )
   orca.panels.handle('comment', ({ body, ...target }) => settle(async () => done(tasks.comment((await requireServer()).server, target, body))))
   orca.panels.handle('setState', ({ kind, state, ...target }) =>
     settle(async () => {
